@@ -34,25 +34,69 @@ along with this program; see the file COPYING. If not, see
 #define TTL_MIB_V4 "net.inet.ip.ttl"
 #define TTL_MIB_V6 "net.inet6.ip6.hlim"
 
+/* PS4 does not resolve these sysctls by name (sysctlbyname fails with
+ * ENOENT), so they are addressed by number first: net.inet.ip.ttl is
+ * CTL_NET, PF_INET, IPPROTO_IP, IPCTL_DEFTTL and net.inet6.ip6.hlim is
+ * CTL_NET, PF_INET6, IPPROTO_IPV6, IPV6CTL_DEFHLIM. The name is the fallback. */
+static const int ttl_mib_v4[4] = {4, 2, 0, 3};
+static const int ttl_mib_v6[4] = {4, 28, 41, 3};
+
 static std::mutex ttl_mutex;
 static bool ttl_managed;
 
-static bool read_ttl(int &value) {
+static bool read_value(const int *mib, const char *name, int &value,
+                       std::string &error) {
   size_t length = sizeof(value);
 
-  return !sysctlbyname(TTL_MIB_V4, &value, &length, nullptr, 0);
+  if (!sysctl(mib, 4, &value, &length, nullptr, 0))
+    return true;
+
+  const int by_number = errno;
+
+  length = sizeof(value);
+
+  if (!sysctlbyname(name, &value, &length, nullptr, 0))
+    return true;
+
+  error = "Cannot read " + std::string(name) + " (by number: " +
+          strerror(by_number) + "; by name: " + strerror(errno) + ")";
+
+  return false;
 }
 
-static bool write_ttl(int value) {
+static bool write_value(const int *mib, const char *name, int value) {
+  if (!sysctl(mib, 4, nullptr, nullptr, &value, sizeof(value)))
+    return true;
+
+  return !sysctlbyname(name, nullptr, nullptr, &value, sizeof(value));
+}
+
+static bool read_ttl(int &value, std::string &error) {
+  return read_value(ttl_mib_v4, TTL_MIB_V4, value, error);
+}
+
+static bool write_ttl(int value, std::string &error) {
   int verified = 0;
 
-  if (sysctlbyname(TTL_MIB_V4, nullptr, nullptr, &value, sizeof(value)))
+  if (!write_value(ttl_mib_v4, TTL_MIB_V4, value)) {
+    error = "Cannot set " TTL_MIB_V4 " to " + std::to_string(value) + ": " +
+            std::string(strerror(errno));
     return false;
+  }
 
   /* IPv6 is best effort; some firmware has no hop limit knob. */
-  sysctlbyname(TTL_MIB_V6, nullptr, nullptr, &value, sizeof(value));
+  write_value(ttl_mib_v6, TTL_MIB_V6, value);
 
-  return read_ttl(verified) && verified == value;
+  if (!read_ttl(verified, error))
+    return false;
+
+  if (verified != value) {
+    error = "Kernel kept " TTL_MIB_V4 " at " + std::to_string(verified) +
+            " instead of " + std::to_string(value);
+    return false;
+  }
+
+  return true;
 }
 
 /* 0 means "leave the system's own value alone". */
@@ -82,10 +126,8 @@ bool apply_ttl(bool restore_stock, std::string &error) {
   const int target = configured_ttl();
   int current = 0;
 
-  if (!read_ttl(current)) {
-    error = "Cannot read " TTL_MIB_V4 ": " + std::string(strerror(errno));
+  if (!read_ttl(current, error))
     return false;
-  }
 
   /* With the setting off, only undo a change nexHEN made itself, unless the
    * person has just switched it off and asked for the stock value back. */
@@ -95,11 +137,8 @@ bool apply_ttl(bool restore_stock, std::string &error) {
   const int wanted = target ? target : TTL_STOCK;
 
   if (current != wanted) {
-    if (!write_ttl(wanted)) {
-      error = "Cannot set " TTL_MIB_V4 " to " + std::to_string(wanted) + ": " +
-              std::string(strerror(errno));
+    if (!write_ttl(wanted, error))
       return false;
-    }
 
     hen_log(PASS, "[TTL] %d -> %d; verified", current, wanted);
   }
