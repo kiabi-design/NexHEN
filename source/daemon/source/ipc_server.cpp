@@ -345,8 +345,10 @@ Reply setting(Request &request) {
     if (key.compare(0, 8, "network.") == 0) {
       std::string error;
 
-      if (!apply_ttl(true, error))
-        return fail(error);
+      if (!apply_ttl(true, error)) {
+        hen_log(INFO, "[TTL] %s", error.c_str());
+        notify("TTL was saved but could not be applied: %s", error.c_str());
+      }
     }
 
     return ok(std::to_string(wanted));
