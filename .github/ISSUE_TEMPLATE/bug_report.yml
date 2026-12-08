@@ -1,0 +1,97 @@
+# Copyright (C) 2026 ItsJokerZz
+#
+# This program is free software; you can redistribute it and/or modify it
+# under the terms of the GNU General Public License as published by the
+# Free Software Foundation; either version 3, or (at your option) any
+# later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; see the file COPYING. If not, see
+# <http://www.gnu.org/licenses/>.
+
+name: Bug report
+description: Something in nexHEN is broken or not working as expected.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: console
+    attributes:
+      label: Console
+      options:
+        - PS4
+        - PS5
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware
+      placeholder: e.g. 11.00
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: nexHEN version
+      description: Shown on the toolbox About page.
+      placeholder: e.g. v1.00 (build 900)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Loading nexHEN
+        - Toolbox
+        - Home screen / folders
+        - Game overlay
+        - Payloads / plugins
+        - Cheats
+        - Package installer
+        - Services
+        - System (fan, drives, disc, date and time)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Say if the console crashed or shut down.
+      placeholder: |
+        1. Opened the toolbox
+        2. Went to ...
+        3. The console shut down instead of ...
+    validations:
+      required: true
+
+  - type: input
+    id: setup
+    attributes:
+      label: How was nexHEN loaded, and what else was running?
+      placeholder: e.g. nexHEN.elf to port 9021, no other payloads
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and screenshots
+      description: A kernel log from port 3232 helps the most. Attach files or drag images here.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the existing issues and am on the latest release.
+          required: true
