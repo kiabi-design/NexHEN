@@ -211,7 +211,7 @@ void rescan_storage(bool limited) {
   StorageWalk walk{found, storage_entry_budget,
                    limited ? uptime_ms() + storage_rescan_ms : 0};
 
-  for (const std::string &folder : storage_folders("pkgs"))
+  for (const std::string &folder : storage_folders("pkg"))
     walk_storage(folder, storage_packages, walk);
 
   for (const std::string &folder : storage_folders("payloads"))
