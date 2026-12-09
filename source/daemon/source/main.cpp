@@ -732,6 +732,7 @@ int main() {
 #endif
 
   start_pkg_server();
+  start_terminal();
 
 #ifdef __PROSPERO__
 
@@ -799,6 +800,7 @@ int main() {
   }
 
   daemon_stopping = true;
+  stop_terminal();
   stop_pkg_server();
   ipc_close(listeners);
 
