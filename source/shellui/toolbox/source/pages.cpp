@@ -21,6 +21,7 @@ along with this program; see the file COPYING. If not, see
 #include "log.h"
 #include "payload.h"
 #include "system.h"
+#include "i18n.h"
 #include "system_includes.h"
 
 #include "xml.h"
@@ -611,14 +612,14 @@ void sync_footer_hints() {
   const bool tabs = cheats && cheat_tab_count() > 1;
 
   set_scene_hint(scene.get(), "Square",
-                 queue_target(id).empty() ? nullptr : "Remove");
+                 queue_target(id).empty() ? nullptr : tr("Remove"));
   set_scene_hint(scene.get(), "L1",
-                 tabs     ? "Previous File"
-                 : wanted ? "Move Up"
+                 tabs     ? tr("Previous File")
+                 : wanted ? tr("Move Up")
                           : nullptr);
   set_scene_hint(scene.get(), "R1",
-                 tabs     ? "Next File"
-                 : wanted ? "Move Down"
+                 tabs     ? tr("Next File")
+                 : wanted ? tr("Move Down")
                           : nullptr);
 }
 

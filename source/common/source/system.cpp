@@ -21,6 +21,7 @@ along with this program; see the file COPYING. If not, see
 #endif
 
 #include "globals.h"
+#include "i18n.h"
 #include "log.h"
 #include "process.h"
 #include "sdk_defs.h"
@@ -458,13 +459,43 @@ void block_updates() {
 #endif
 }
 
+// A notification can carry an action: "text<US>button<US>uri". Each piece is
+// translated on its own, so the separators never end up in the dictionary.
+static std::string translated_format(const char *format) {
+  std::string out;
+  const char *at = format;
+
+  for (;;) {
+    const char *stop = strchr(at, NOTIFY_ACTION[0]);
+    const std::string piece = stop ? std::string(at, stop) : std::string(at);
+
+    out += tr(piece);
+
+    if (!stop)
+      return out;
+
+    out += NOTIFY_ACTION[0];
+    at = stop + 1;
+  }
+}
+
 int notify(const char *format, ...) {
   char message[1024];
   va_list args;
 
+  const std::string wanted = translated_format(format);
+
   va_start(args, format);
-  vsnprintf(message, sizeof(message), format, args);
+  vsnprintf(message, sizeof(message), wanted.c_str(), args);
   va_end(args);
+
+  // notify("%s", text) hands over text that was built elsewhere; a fixed
+  // sentence among those still has a translation.
+  if (!strcmp(format, "%s")) {
+    const std::string said = tr(std::string(message));
+
+    snprintf(message, sizeof(message), "%s", said.c_str());
+  }
 
   char *action_text = strchr(message, NOTIFY_ACTION[0]);
   char *action_uri = nullptr;

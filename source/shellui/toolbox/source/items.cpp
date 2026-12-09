@@ -19,6 +19,7 @@ along with this program; see the file COPYING. If not, see
 #include "globals.h"
 #include "ipc.h"
 #include "shellui.h"
+#include "i18n.h"
 #include "system_includes.h"
 
 #include "mono_defs.h"
@@ -47,11 +48,11 @@ bool toolbox_slider_text(const std::string &id, std::string &text) {
   unsigned value = shellui_integer_value(index);
 
   if (index == SHELLUI_FAN_INDEX && value < FAN_TARGET_MIN) {
-    text = std::string(detail) + " - reading the stock target";
+    text = trf("%s - reading the stock target", tr(detail));
     return true;
   }
 
-  text = detail;
+  text = tr(detail);
 
   return true;
 }
@@ -98,8 +99,8 @@ bool is_toolbox_placeholder(const std::string &id) {
       return !setting_bit(id) && !is_overlay_choice(id) &&
              id != "id_config_fan_reset" && id != "id_remote_play" &&
              toolbox_command(id) < 0 && strcmp(item.type, "setting_list") &&
-             strcmp(item.type, "list") && strcmp(item.type, "link") &&
-             strcmp(item.type, "message") && strcmp(item.type, "list_item");
+             strcmp(item.type, "link") && strcmp(item.type, "message") &&
+             strcmp(item.type, "list_item");
 
   return false;
 }

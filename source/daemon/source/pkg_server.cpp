@@ -22,6 +22,7 @@ along with this program; see the file COPYING. If not, see
 #include "log.h"
 #include "pkg.h"
 #include "system.h"
+#include "i18n.h"
 #include "system_includes.h"
 
 #include <algorithm>
@@ -344,7 +345,8 @@ void set_pct(int id, double pct) {
 
 static std::string state_json() {
   MtxGuard lk(g_mtx);
-  std::string s = "{\"deleteAfter\":";
+  std::string s = "{\"lang\":" + std::to_string(i18n_language()) +
+                  ",\"deleteAfter\":";
 
   s += delete_after_enabled() ? "true" : "false";
   s += ",\"items\":[";

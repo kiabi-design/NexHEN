@@ -23,6 +23,7 @@ along with this program; see the file COPYING. If not, see
 #include "log.h"
 #include "sdk_defs.h"
 #include "system.h"
+#include "i18n.h"
 #include "system_includes.h"
 #include "version.h"
 
@@ -86,6 +87,8 @@ void *shellui_worker(void *argument) {
   if (!c || c->magic != SHELLUI_CONTEXT_MAGIC)
     return 0;
 
+  i18n_set_provider(ui_language_provider);
+
   if (api->thr_self_fn(&c->worker_tid) || c->worker_tid <= 0)
     return 0;
 
@@ -123,8 +126,7 @@ void *shellui_worker(void *argument) {
 
     if (welcome_pending && home_finished()) {
       welcome_pending = false;
-      notify_loaded(
-          (std::string("Welcome to " NAME_SYM " ") + version_name).c_str());
+      notify_loaded(trf("Welcome to " NAME_SYM " %s", version_name).c_str());
     }
 
     save_settings();

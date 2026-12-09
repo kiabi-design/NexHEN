@@ -25,6 +25,7 @@ along with this program; see the file COPYING. If not, see
 
 #include "globals.h"
 #include "hooks.h"
+#include "i18n.h"
 
 #define SHELLUI_OPTION_OVERLAY 1u
 #define SHELLUI_OPTION_TITLE_IDS 2u
@@ -62,7 +63,8 @@ along with this program; see the file COPYING. If not, see
 #define SHELLUI_NUMBER_DEBUG_MENU 4u
 #define SHELLUI_NUMBER_DEBUG_WARNED 7u
 #define SHELLUI_NUMBER_TTL_MODE 8u
-#define SHELLUI_NUMBER_COUNT 9u
+#define SHELLUI_NUMBER_LANGUAGE 9u
+#define SHELLUI_NUMBER_COUNT 10u
 #define TTL_MODE_OFF 0u
 #define TTL_MODE_65 1u
 #define TTL_MODE_64 2u
@@ -210,6 +212,7 @@ inline constexpr ShellUINumber shellui_numbers[] = {
     {"datetime.auto", "id_config_datetime_auto", 1},
     {"debug.warned", "", 1},
     {"network.ttl_mode", "id_config_network_ttl", TTL_MODE_CUSTOM},
+    {"language", "id_config_language", LANGUAGE_COUNT - 1},
 };
 
 static_assert(sizeof(shellui_numbers) / sizeof(shellui_numbers[0]) ==

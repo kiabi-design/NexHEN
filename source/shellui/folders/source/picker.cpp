@@ -17,6 +17,7 @@ along with this program; see the file COPYING. If not, see
 */
 
 #include "globals.h"
+#include "i18n.h"
 #include "system_includes.h"
 #include "xml.h"
 
@@ -30,7 +31,8 @@ along with this program; see the file COPYING. If not, see
 static std::string folder_games(const std::vector<std::string> &titles) {
   constexpr size_t kShown = 4;
   std::string text =
-      std::to_string(titles.size()) + (titles.size() == 1 ? " game" : " games");
+      std::to_string(titles.size()) + " " +
+      tr_count(titles.size(), "game", "games");
 
   for (size_t i = 0; i < titles.size() && i < kShown; i++)
     text += (i ? ", " : " · ") + titles[i];
@@ -47,7 +49,7 @@ std::string folder_pick_xml() {
   std::vector<FolderSummary> folders = folder_list();
 
   add_row(doc, list, "button", std::string(kFolderPickPrefix) + "new",
-          "Add to New Folder", "", "folder_add");
+          tr("Add to New Folder"), "", "folder_add");
 
   bool any = false;
 
@@ -95,17 +97,17 @@ std::string folder_sort_xml() {
   FolderDraftView draft = folder_draft();
   XMLElement *list =
       begin_settings_doc(doc, kFolderSortPage,
-                         draft.edit ? "Edit Folder" : "Add to Existing Folder");
+                         draft.edit ? tr("Edit Folder") : tr("Add to Existing Folder"));
 
   if (!draft.active) {
     add_label(doc, list, "id_folder_draft_none",
-              "Choose the game again with Add to Folder in its Options menu.");
+              tr("Choose the game again with Add to Folder in its Options menu."));
     return print_settings_doc(doc);
   }
 
   for (size_t i = 0; i < draft.titles.size(); i++) {
     const std::string &title = draft.titles[i];
-    std::string second = title + (title == draft.added ? " · New" : "");
+    std::string second = title + (title == draft.added ? " · " + std::string(tr("New")) : "");
     XMLElement *row =
         add_row(doc, list, "button", kFolderSlotPrefix + std::to_string(i),
                 title_name(title), second, nullptr);

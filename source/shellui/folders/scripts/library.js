@@ -18,6 +18,11 @@ along with this program; see the file COPYING. If not, see
 
 (function (g) {
   var NX = g.__nexhen;
+
+  function T(english, russian) {
+    return g.__nexhenLang === 1 ? russian : english;
+  }
+
   var ACCESSOR_MODULE = 556;
   var CONCEPT_MODULE = 553;
   var HUB_CONTEXT_MODULE = 71;
@@ -875,8 +880,8 @@ along with this program; see the file COPYING. If not, see
   }
 
   var FOLDER_SORT = {
-    label: "Folder Default",
-    accessibilityLabel: "Folder Default",
+    label: T("Folder Default", "Порядок папки"),
+    accessibilityLabel: T("Folder Default", "Порядок папки"),
     enabled: true,
     value: {fieldName: "nexhenFolder", direction: "folder"}
   };
@@ -1279,7 +1284,9 @@ along with this program; see the file COPYING. If not, see
 
           if (playTitle === g.__nexhenRunningTitle) {
             var relabeled = NX.copy(props);
-            var label = g.__nexhenRunningMedia ? "Close Media" : "Close Game";
+            var label = g.__nexhenRunningMedia
+              ? T("Close Media", "Закрыть медиа")
+              : T("Close Game", "Закрыть игру");
 
             relabeled.label = label;
 
@@ -1443,7 +1450,8 @@ along with this program; see the file COPYING. If not, see
 
       if (PLAY_LABELS[text] && (space === "game" || space === "media")) {
         if (selectionIsRunning(g.__nexhenRunningTitle))
-          return g.__nexhenRunningMedia ? "Close Media" : "Close Game";
+          return g.__nexhenRunningMedia ? T("Close Media", "Закрыть медиа")
+                                        : T("Close Game", "Закрыть игру");
       }
 
       if (active && TITLE_LABELS.indexOf(key) !== -1)

@@ -17,6 +17,7 @@ along with this program; see the file COPYING. If not, see
 */
 
 #include "log.h"
+#include "i18n.h"
 #include "system_includes.h"
 
 #include "folders.h"
@@ -122,7 +123,7 @@ static MonoObject *build_hint_guide(MonoObject *root, const char *name,
   size_t added = 0;
 
   for (size_t i = 0; i < count; i++)
-    if (key_guide_add(guide, items[i].guide_type, items[i].text))
+    if (key_guide_add(guide, items[i].guide_type, tr(items[i].text)))
       added++;
 
   if (added != count || key_guide_count(guide) != (int)count) {

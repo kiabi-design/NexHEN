@@ -21,6 +21,7 @@ along with this program; see the file COPYING. If not, see
 #include "hooks.h"
 #include "ipc.h"
 #include "log.h"
+#include "i18n.h"
 #include "system_includes.h"
 
 #include "folders.h"
@@ -77,7 +78,8 @@ std::string sort_global() {
   std::lock_guard<std::mutex> guard(sort_lock);
 
   return std::string(kScriptGlobal) + ".__nexhenFolderSort = \"" + folder_sort +
-         "\";\n";
+         "\";\n" + kScriptGlobal + ".__nexhenLang = " +
+         std::to_string(i18n_language()) + ";\n";
 }
 
 void remember_sort(const std::string &key) {

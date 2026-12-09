@@ -38,7 +38,6 @@ along with this program; see the file COPYING. If not, see
 #include "nav_patch.h"
 #include "overlay.h"
 #include "ui.h"
-#include "localization.h"
 
 #include <cmath>
 #include <sys/syscall.h>
@@ -163,8 +162,12 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
     if (queue_payload_action(id, get_property_value(element, "Value")))
       return;
 
-    if (apply_overlay_choice(id, get_property_value(element, "Value")))
+    if (apply_overlay_choice(id, get_property_value(element, "Value"))) {
+      if (id == "id_config_language")
+        refresh_soon();
+
       return;
+    }
 
     if (uint64_t bit = setting_bit(id)) {
       std::string value = get_property_value(element, "Value");
@@ -420,12 +423,12 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     int32_t source = config_integer("cheats.source", 0);
 
     if (!ipc_send(ACTION, {(int32_t)ACTION_CHEAT_DOWNLOAD, source}))
-      notify(localize_ui("The cheat download could not start").c_str());
+      notify("The cheat download could not start");
   } else if (id == "id_dl_all_cheats") {
     int32_t source = config_integer("cheats.source", 0);
 
     if (!ipc_send(ACTION, {(int32_t)ACTION_CHEAT_DOWNLOAD_ALL, source}))
-      notify(localize_ui("The cheat download could not start").c_str());
+      notify("The cheat download could not start");
   } else if (id == "id_clear_pkg_queue") {
     ipc_send(ACTION, {(int32_t)ACTION_PKG_QUEUE_REMOVE});
     queue_page_refresh(element, "pkg_queue");
@@ -434,32 +437,14 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     queue_page_refresh(element, open_page.c_str());
   } else if (id.starts_with("id_selected_cheats_repo_")) {
     ipc_send(SET_SETTING, {"cheats.source", (int32_t)atoi(value.c_str())});
-  } else if (id == "id_language" || id == "id_language_en" ||
-             id == "id_language_ru") {
-    // ShellUI can report either the dropdown row or one of its list items.
-    // Resolve the language from the selected item ID when available; use the
-    // dropdown value for the parent row.
-    int32_t language = id == "id_language_ru" ? 1
-                       : id == "id_language_en" ? 0
-                                                 : (int32_t)atoi(value.c_str());
-
-    if (language < 0 || language > 1) {
-      notify(localize_ui("Invalid interface language selection").c_str());
-    } else if (ipc_send(SET_SETTING, {"language", language})) {
-      queue_page_refresh(element, open_page.c_str());
-      notify(localize_ui(language ? "Язык интерфейса: русский"
-                                  : "Interface language: English").c_str());
-    } else {
-      notify(localize_ui("Could not save the interface language").c_str());
-    }
   } else if (id.starts_with(kCheatPrefix)) {
     int32_t index = atoi(id.c_str() + strlen(kCheatPrefix));
 
     if (!ipc_send(ACTION, {(int32_t)ACTION_CHEAT_TOGGLE, index}))
-      notify(localize_ui("That cheat could not be applied").c_str());
+      notify("That cheat could not be applied");
   } else if (id == "id_close_app") {
     if (!ipc_send(EXIT_APP, {}))
-      notify(localize_ui("There is no running app to close").c_str());
+      notify("There is no running app to close");
   } else if (id == "id_restart_shellui") {
     ipc_send(ACTION, {(int32_t)ACTION_RESTART_SHELLUI});
   } else if (id == "id_restart_daemon") {
@@ -470,16 +455,19 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     int stock = config_integer("fan.stock", 0);
 
     if (stock < FAN_TARGET_MIN || stock > FAN_TARGET_MAX) {
-      notify(localize_ui("The stock fan target is not known yet").c_str());
+      notify("The stock fan target is not known yet");
     } else {
       ipc_send(SET_SETTING, {"fan.target", (int32_t)stock});
-      notify(localize_ui("Fan target reset to %d C").c_str(), stock);
+      notify("Fan target reset to %d C", stock);
     }
   } else if (int number = number_setting_index(id); number >= 0) {
     save_number_setting(number, list_choice(value));
 
     if (number == (int)SHELLUI_NUMBER_DEBUG_MENU)
       debug_row_checks = 400;
+
+    if (number == (int)SHELLUI_NUMBER_LANGUAGE && !open_page.empty())
+      queue_page_refresh(element, open_page.c_str());
 
     if (list_choice(value) && (number == (int)SHELLUI_NUMBER_SHORTCUT_TOOLBOX ||
                                number == (int)SHELLUI_NUMBER_SHORTCUT_CHEATS))
@@ -540,7 +528,7 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
               int pid = app_pid();
 
               if (pid <= 0) {
-                notify(localize_ui("Please launch an application first!").c_str());
+                notify("Please launch an application first!");
                 return OnPress_orig(Instance, element, e);
               }
 
@@ -550,7 +538,7 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
               const plugin_binding *binding = plugin_for(bindings, entry.file);
 
               if (enable && !plugin_allows(binding, running)) {
-                notify(localize_ui("%s is only for %s").c_str(), entry.file.c_str(),
+                notify("%s is only for %s", entry.file.c_str(),
                        plugin_titles(binding).c_str());
                 return OnPress_orig(Instance, element, e);
               }

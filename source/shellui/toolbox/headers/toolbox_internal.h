@@ -19,6 +19,7 @@ along with this program; see the file COPYING. If not, see
 #pragma once
 
 #include "globals.h"
+#include "i18n.h"
 #include "shellui.h"
 #include "system_includes.h"
 #include "xml.h"
@@ -80,10 +81,6 @@ inline constexpr ToolboxItem toolbox_items[] = {
      "Gets every cheat there is; no game needs to be running", "download_all"},
     {"", "id_config", "Configuration", "setting_list",
      "Services, game overlay and system", "settings"},
-    {"id_config", "id_language", "Language", "list",
-     "Choose the toolbox interface language", nullptr},
-    {"id_language", "id_language_en", "English", "list_item", "", nullptr},
-    {"id_language", "id_language_ru", "Русский", "list_item", "", nullptr},
     {"id_config", "id_services", "Services", "setting_list",
      "Servers that start with " NAME_SYM, "services"},
 #ifdef __ORBIS__
@@ -255,6 +252,12 @@ inline constexpr ToolboxItem toolbox_items[] = {
      "list_item", "", nullptr},
     {"id_config_debug_menu", "id_config_debug_menu_full", "Full Menu",
      "list_item", "", nullptr},
+    {"id_system", "id_config_language", "Language", "list",
+     "Language of the toolbox, notifications and menus", nullptr},
+    {"id_config_language", "id_config_language_en", "English", "list_item", "",
+     nullptr},
+    {"id_config_language", "id_config_language_ru", "Русский", "list_item", "",
+     nullptr},
     {"id_config", "id_datetime", "Date and Time", "setting_list",
      "Set the clock from the network or to a fixed date", "clock"},
     {"id_datetime", "id_datetime_update", "Update Date and Time", "button",

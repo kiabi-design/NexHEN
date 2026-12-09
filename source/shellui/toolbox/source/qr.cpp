@@ -20,6 +20,7 @@ along with this program; see the file COPYING. If not, see
 #include "globals.h"
 #include "ipc.h"
 #include "log.h"
+#include "i18n.h"
 #include "system_includes.h"
 
 #include "mono_defs.h"
@@ -74,6 +75,10 @@ float title_width(const char *text) {
   float units = 0.0f;
 
   for (; *text; ++text) {
+    // UTF-8: only the first byte of a character counts
+    if (((unsigned char)*text & 0xC0) == 0x80)
+      continue;
+
     if (strchr("iltfrjI ", *text))
       units += 0.6f;
     else if (strchr("mwMW", *text))
@@ -129,7 +134,7 @@ bool create_qr_row(MonoObject *element, const std::string &id) {
     MonoObject *font = create_ui_font((int)kTitleSize, 0, 0);
 #ifdef __ORBIS__
     MonoRoot title(create_label(title_id.c_str(), center - kTitleWidth / 2,
-                                kTitleY, qr_codes[i].title, font, 1, 0, 1.0f,
+                                kTitleY, tr(qr_codes[i].title), font, 1, 0, 1.0f,
                                 1.0f, 1.0f, 1.0f));
 
     if (title.get()) {
@@ -140,9 +145,9 @@ bool create_qr_row(MonoObject *element, const std::string &id) {
     }
 #endif
 #ifdef __PROSPERO__
-    float x = center - title_width(qr_codes[i].title) / 2;
+    float x = center - title_width(tr(qr_codes[i].title)) / 2;
     MonoRoot title(create_label_ui3(title_id.c_str(), x, kTitleY,
-                                    qr_codes[i].title, font, 1.0f, 1.0f, 1.0f,
+                                    tr(qr_codes[i].title), font, 1.0f, 1.0f, 1.0f,
                                     1.0f));
 #endif
 

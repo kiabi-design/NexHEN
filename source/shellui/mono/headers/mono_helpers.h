@@ -73,6 +73,7 @@ bool toolbox_root_row(const std::string &id);
 int number_setting_index(const std::string &id);
 unsigned number_setting(unsigned index);
 void save_number_setting(unsigned index, unsigned value);
+unsigned ui_language_provider();
 
 #ifdef __ORBIS__
 

@@ -23,6 +23,7 @@ along with this program; see the file COPYING. If not, see
 #include "log.h"
 #include "sdk_defs.h"
 #include "system.h"
+#include "i18n.h"
 #include "system_includes.h"
 
 #include "folders.h"
@@ -510,7 +511,7 @@ bool open_keyboard(const std::string &name) {
   set_field(settings, "MaxStringLength", &length);
   set_field(settings, "DialogPositionInfo", &position);
   set_field(settings, "Title",
-            mono_string_new(Root_Domain, keyboard_title.c_str()));
+            mono_string_new(Root_Domain, tr(keyboard_title)));
   set_field(settings, "InitString", mono_string_new(Root_Domain, name.c_str()));
   set_field(settings, "Handler", handler.get());
 

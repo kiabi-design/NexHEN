@@ -19,6 +19,7 @@ along with this program; see the file COPYING. If not, see
 #include "config.h"
 #include "ipc.h"
 #include "shellui.h"
+#include "i18n.h"
 #include "system_includes.h"
 #include "xml.h"
 
@@ -58,6 +59,9 @@ void save_number_setting(unsigned index, unsigned value) {
   if (index >= SHELLUI_NUMBER_COUNT || value > shellui_numbers[index].maximum)
     return;
 
+  if (index == SHELLUI_NUMBER_LANGUAGE)
+    i18n_set_language(value);
+
 #ifdef __ORBIS__
   queue_number(index, value);
 #endif
@@ -65,6 +69,12 @@ void save_number_setting(unsigned index, unsigned value) {
   ipc_send(SET_SETTING,
            {std::string(shellui_numbers[index].key), (int32_t)value});
 #endif
+}
+
+// What the translations ask for the saved language. ShellUI cannot read
+// config.ini on every call, so it answers from the numbers it already keeps.
+unsigned ui_language_provider() {
+  return number_setting(SHELLUI_NUMBER_LANGUAGE);
 }
 
 bool is_overlay_order_resource(const std::string &resource) {
@@ -103,10 +113,10 @@ std::string overlay_order_xml() {
 #endif
 
     add_row(doc, list, "button", kOverlayRowPrefix + std::to_string(number),
-            overlay_row_title(rows[slot]),
+            tr(overlay_row_title(rows[slot])),
             overlay_row_shown(rows[slot], settings.options)
-                ? "Shown in the overlay"
-                : "Turned off",
+                ? tr("Shown in the overlay")
+                : tr("Turned off"),
             "overlay");
   }
 

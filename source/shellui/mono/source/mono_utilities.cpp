@@ -19,6 +19,7 @@ along with this program; see the file COPYING. If not, see
 
 #include "log.h"
 #include "system.h"
+#include "i18n.h"
 #include "system_includes.h"
 
 #include "mono_defs.h"
@@ -81,7 +82,7 @@ MonoObject *spannable_from_text(const char *text) {
 
 void ui_notify(const char *text) {
 #ifdef __ORBIS__
-  notify_line(text);
+  notify_line(tr(text));
 #endif
 #ifdef __PROSPERO__
   notify("%s", text);
@@ -99,9 +100,10 @@ MonoObject *show_message_dialog(MonoObject *scene, const char *title,
   }
 
   MonoRoot held_scene(scene);
-  MonoRoot title_text((MonoObject *)mono_string_new(Root_Domain, title));
-  MonoRoot message_text((MonoObject *)mono_string_new(Root_Domain, message));
-  MonoRoot button_text((MonoObject *)mono_string_new(Root_Domain, button));
+  MonoRoot title_text((MonoObject *)mono_string_new(Root_Domain, tr(title)));
+  MonoRoot message_text(
+      (MonoObject *)mono_string_new(Root_Domain, tr(message)));
+  MonoRoot button_text((MonoObject *)mono_string_new(Root_Domain, tr(button)));
 
   void *args[] = {title_text.get(),  message_text.get(),
                   button_text.get(), nullptr,
@@ -117,9 +119,9 @@ MonoObject *show_message_dialog(MonoObject *scene, const char *title,
 
   Set_Property(klass, dialog.get(), "HideOnButtonPressed", true);
   Set_Property(klass, dialog.get(), "NavigationTextEnter",
-               mono_string_new(Root_Domain, "Enter"));
+               mono_string_new(Root_Domain, tr("Enter")));
   Set_Property(klass, dialog.get(), "NavigationTextBack",
-               mono_string_new(Root_Domain, "Back"));
+               mono_string_new(Root_Domain, tr("Back")));
 
   return dialog.get();
 }

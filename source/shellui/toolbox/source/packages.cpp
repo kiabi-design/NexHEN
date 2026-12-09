@@ -20,6 +20,7 @@ along with this program; see the file COPYING. If not, see
 #include "ipc.h"
 #include "log.h"
 #include "system.h"
+#include "i18n.h"
 #include "system_includes.h"
 #include "xml.h"
 
@@ -30,7 +31,6 @@ along with this program; see the file COPYING. If not, see
 #include "mono_helpers.h"
 #include "overlay.h"
 #include "toolbox_internal.h"
-#include "localization.h"
 
 #ifdef __PROSPERO__
 std::vector<pkg_file_ident> pkg_files;
@@ -159,24 +159,24 @@ std::string package_status_text(const QueueEntry &entry) {
   std::string percent = std::to_string(entry.percent) + "%";
 
   if (entry.state == "installing")
-    return "Installing " + percent;
+    return trf("Installing %s", percent.c_str());
 
   if (entry.state == "uploading")
-    return "Uploading " + percent;
+    return trf("Uploading %s", percent.c_str());
 
   if (entry.state == "waiting")
-    return "Queued for install";
+    return tr("Queued for install");
 
   if (entry.state == "paused")
-    return entry.message.empty() ? "Paused" : entry.message;
+    return entry.message.empty() ? tr("Paused") : tr(entry.message);
 
   if (entry.state == "done")
-    return entry.message.empty() ? "Installed · press to install again"
-                                 : entry.message;
+    return entry.message.empty() ? tr("Installed · press to install again")
+                                 : tr(entry.message);
 
   if (entry.state == "error")
-    return entry.message.empty() ? "Install failed · press to retry"
-                                 : entry.message;
+    return entry.message.empty() ? tr("Install failed · press to retry")
+                                 : tr(entry.message);
 
   return "";
 }
@@ -240,9 +240,11 @@ std::string package_summary(const PackageFile &file) {
 std::string package_upload_hint() {
   std::string address = console_ip_address();
 
-  return "Upload or add a link from a browser at http://" +
-         (address.empty() ? std::string("this console") : address) + ":" +
-         std::to_string(NEXHEN_PKG_PORT);
+  const std::string where =
+      address.empty() ? std::string(tr("this console")) : address;
+
+  return trf("Upload or add a link from a browser at http://%s:%d",
+             where.c_str(), NEXHEN_PKG_PORT);
 }
 
 struct PackageSource {
@@ -270,7 +272,9 @@ std::vector<PackageSource> package_sources() {
       const std::string name = family + std::to_string(index);
 
       sources.push_back({name,
-                         (*family == 'u' ? "USB " : "Extended Storage ") +
+                         (*family == 'u'
+                              ? std::string("USB ")
+                              : std::string(tr("Extended Storage")) + " ") +
                              std::to_string(index),
                          "/mnt/" + name + "/pkgs",
                          *family == 'u' ? "usb" : "drive"});
@@ -294,16 +298,7 @@ std::vector<PackageFile> source_files(const PackageSource &source,
 }
 
 std::string package_count(size_t count) {
-  if (config_integer("language", 0) == 1) {
-    const size_t last_two = count % 100;
-    const size_t last = count % 10;
-    const char *word = last_two >= 11 && last_two <= 14 ? "пакетов"
-                       : last == 1                    ? "пакет"
-                       : last >= 2 && last <= 4       ? "пакета"
-                                                      : "пакетов";
-    return std::to_string(count) + " " + word;
-  }
-  return std::to_string(count) + (count == 1 ? " package" : " packages");
+  return std::to_string(count) + " " + tr_count(count, "package", "packages");
 }
 
 void append_package_source(XMLDocument &doc, XMLElement *list,
@@ -317,12 +312,12 @@ void append_package_source(XMLDocument &doc, XMLElement *list,
   size_t count = 0;
 
   if (!files.empty()) {
-    const std::string what =
-        package_count(files.size()) + " from " + display_dir(source.root);
+    const std::string what = trf("%s from %s", package_count(files.size()).c_str(),
+                                 display_dir(source.root).c_str());
 
-    add_row(doc, list, "button", kPackageAllPrefix + source.key, "Install All",
-            "Queues " + what, "download_all")
-        ->SetAttribute("confirm", localize_ui("Queue " + what + "?").c_str());
+    add_row(doc, list, "button", kPackageAllPrefix + source.key,
+            tr("Install All"), trf("Queues %s", what.c_str()), "download_all")
+        ->SetAttribute("confirm", trf("Queue %s?", what.c_str()).c_str());
     list->LastChildElement()->SetAttribute("confirm_phrase", kConfirmPhrase);
   }
 
@@ -357,12 +352,11 @@ void append_package_source(XMLDocument &doc, XMLElement *list,
   }
 
   if (!count)
-    add_label(doc, list, "id_no_pkgs_label", "No packages here");
+    add_label(doc, list, "id_no_pkgs_label", tr("No packages here"));
   else if (files.size() > count)
     add_label(doc, list, "id_more_pkgs_label",
-              "Showing " + std::to_string(count) + " of " +
-                  std::to_string(files.size()) +
-                  " · Install All queues every one");
+              trf("Showing %u of %u · Install All queues every one",
+                  (unsigned)count, (unsigned)files.size()));
 }
 }
 
@@ -392,7 +386,8 @@ void append_packages(XMLDocument &doc, XMLElement *list) {
   }
 
   if (!count)
-    add_label(doc, list, "id_no_pkgs_label", "No packages found on any drive");
+    add_label(doc, list, "id_no_pkgs_label",
+              tr("No packages found on any drive"));
 
   add_label(doc, list, "id_pkg_upload_hint", package_upload_hint());
 }
@@ -424,13 +419,14 @@ void append_queue(XMLDocument &doc, XMLElement *list) {
   }
 
   if (!count) {
-    add_label(doc, list, "id_no_queue_label", "No packages queued");
+    add_label(doc, list, "id_no_queue_label", tr("No packages queued"));
     return;
   }
 
-  add_row(doc, list, "button", "id_clear_pkg_queue", "Clear Queue",
-          "Removes every entry; one that is installing is cancelled", "trash")
-      ->SetAttribute("confirm", localize_ui("Remove every entry from the queue?").c_str());
+  add_row(doc, list, "button", "id_clear_pkg_queue", tr("Clear Queue"),
+          tr("Removes every entry; one that is installing is cancelled"),
+          "trash")
+      ->SetAttribute("confirm", tr("Remove every entry from the queue?"));
   list->LastChildElement()->SetAttribute("confirm_phrase", kConfirmPhrase);
 }
 

@@ -152,6 +152,7 @@ Whole numbers from 0 to 255; `background.a` is the background opacity from 0 to 
 | `cheats.source` | Cheat Source (PS5): `0` etaHEN, `1` GoldHEN | `0` |
 | `datetime.source` | Update Source: `0` Network, `1` Fake Date | `0` |
 | `datetime.auto` | Update at Startup: `0` Off, `1` On | `0` |
+| `language` | Interface language: `0` English, `1` Русский | `0` |
 
 ### [general.debug]
 

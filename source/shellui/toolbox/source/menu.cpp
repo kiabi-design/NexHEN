@@ -19,6 +19,7 @@ along with this program; see the file COPYING. If not, see
 #include "config.h"
 #include "globals.h"
 #include "shellui.h"
+#include "i18n.h"
 #include "system_includes.h"
 #include "xml.h"
 
@@ -28,7 +29,6 @@ along with this program; see the file COPYING. If not, see
 #include "mono_helpers.h"
 #include "mono_hooks.h"
 #include "toolbox_internal.h"
-#include "localization.h"
 
 #ifdef __PROSPERO__
 static void select_row_page(const char *page);
@@ -36,9 +36,6 @@ static void note_row(const char *id, float pitch);
 #endif
 
 namespace {
-std::string localized(const char *text) {
-  return localize_ui(text ? text : "");
-}
 #ifdef __PROSPERO__
 
 struct LinkedPage {
@@ -92,9 +89,9 @@ std::string fan_reset_text() {
 #endif
 
   if (stock >= FAN_TARGET_MIN && stock <= FAN_TARGET_MAX)
-    return localize_ui("Back to the stock ") + std::to_string(stock) + " °C";
+    return trf("Back to the stock %u °C", stock);
 
-  return "The stock target is not known yet";
+  return tr("The stock target is not known yet");
 }
 
 std::string item_detail(const ToolboxItem &item) {
@@ -108,16 +105,16 @@ std::string item_detail(const ToolboxItem &item) {
     return text;
 
   if (is_toolbox_placeholder(item.id))
-    return std::string("Placeholder - ") + item.detail;
+    return trf("Placeholder - %s", tr(item.detail));
 #endif
 
-  return item.detail;
+  return tr(item.detail);
 }
 
 void append_page(XMLDocument &doc, XMLElement *list, const char *page);
 
 static void set_confirm(XMLElement *element, const char *text) {
-  element->SetAttribute("confirm", localize_ui(text).c_str());
+  element->SetAttribute("confirm", text);
   element->SetAttribute("confirm_phrase", kConfirmPhrase);
 }
 
@@ -137,7 +134,7 @@ void append_item(XMLDocument &doc, XMLElement *list, const ToolboxItem &item,
               file    ? "link"
               : gated ? "button"
                       : item.type,
-              item.id, localized(item.title), localized(item_detail(item).c_str()), icon_for(item));
+              item.id, tr(item.title), item_detail(item), icon_for(item));
 
   if (file) {
     element->SetAttribute("file", file);
@@ -146,7 +143,7 @@ void append_item(XMLDocument &doc, XMLElement *list, const ToolboxItem &item,
 
 #ifdef __PROSPERO__
   if (gated) {
-    element->SetAttribute("confirm", localize_ui(kDebugNoticeText).c_str());
+    element->SetAttribute("confirm", tr(kDebugNoticeText));
     element->SetAttribute("confirm_phrase", "OK");
   }
 #endif
@@ -155,11 +152,11 @@ void append_item(XMLDocument &doc, XMLElement *list, const ToolboxItem &item,
     element->SetAttribute("initial_focus_to", "id_config_services_elfldr");
 
   if (!strcmp(item.id, "id_button_update_toolbox"))
-    set_confirm(element, update_confirm_text);
+    set_confirm(element, tr(update_confirm_text));
 
   if (!strcmp(item.id, "id_dl_all_cheats"))
-    set_confirm(element, "Download every cheat? This can take a while, and "
-                         "it keeps going in the background.");
+    set_confirm(element, tr("Download every cheat? This can take a while, and "
+                         "it keeps going in the background."));
 
   if (!strcmp(item.type, "list_item"))
     element->SetAttribute("value", list_value++);
@@ -173,11 +170,9 @@ void append_item(XMLDocument &doc, XMLElement *list, const ToolboxItem &item,
         "value", (shellui_options() & setting_bit(item.id)) ? "1" : "0");
 
   if (dropdown)
-    element->SetAttribute("value", !strcmp(item.id, "id_language")
-                                       ? config_integer("language", 0)
-                                       : is_overlay_choice(item.id)
-                                             ? overlay_choice_value(item.id)
-                                             : 0);
+    element->SetAttribute("value", is_overlay_choice(item.id)
+                                       ? overlay_choice_value(item.id)
+                                       : 0);
 #endif
 #ifdef __PROSPERO__
   if (!strcmp(item.type, "toggle_switch"))
@@ -185,8 +180,6 @@ void append_item(XMLDocument &doc, XMLElement *list, const ToolboxItem &item,
 
   if (!strcmp(item.id, "id_selected_cheats_repo"))
     element->SetAttribute("value", config_integer("cheats.source", 0));
-  if (!strcmp(item.id, "id_language"))
-    element->SetAttribute("value", config_integer("language", 0));
 #endif
 
   append_about_page(doc, element, item.id);

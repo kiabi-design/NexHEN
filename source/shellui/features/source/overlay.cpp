@@ -20,6 +20,7 @@ along with this program; see the file COPYING. If not, see
 #include "log.h"
 #include "sdk_defs.h"
 #include "shellui.h"
+#include "i18n.h"
 #include "system_includes.h"
 
 #include "mono_defs.h"
@@ -483,7 +484,7 @@ bool build_widgets(MonoObject *root, const OverlaySettings &settings) {
     const OverlayItem &item = overlay_items[i];
 
     if (!attach(rows[i].caption,
-                create_label(item.caption_id, 0, 0, item.caption,
+                create_label(item.caption_id, 0, 0, tr(item.caption),
                              create_ui_font(font, 0, 0), 1, 0, c[0] / 255.0f,
                              c[1] / 255.0f, c[2] / 255.0f, kCaptionAlpha)) ||
         !attach(rows[i].value,
@@ -911,7 +912,7 @@ void update_game_overlay() {
       settle_passes = kSettlePasses;
     }
 
-    offsets[i] = label_width(rows[i].caption, overlay_items[i].caption, fresh) +
+    offsets[i] = label_width(rows[i].caption, tr(overlay_items[i].caption), fresh) +
                  kCaptionPad;
     values[i] = label_width(rows[i].value, text, fresh);
     widths[i] = offsets[i] + values[i];

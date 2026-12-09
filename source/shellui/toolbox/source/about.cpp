@@ -17,6 +17,7 @@ along with this program; see the file COPYING. If not, see
 */
 
 #include "globals.h"
+#include "i18n.h"
 #include "system_includes.h"
 #include "version.h"
 #include "xml.h"
@@ -61,7 +62,7 @@ void append_lines(XMLDocument &doc, XMLElement *list, const char *prefix,
 #endif
 
     add_label(doc, list, (std::string(prefix) + std::to_string(i + 1)).c_str(),
-              lines[i].c_str(), centered);
+              tr(lines[i]), centered);
   }
 }
 }
@@ -70,9 +71,9 @@ void append_about_page(XMLDocument &doc, XMLElement *list, const char *page) {
   std::vector<std::string> lines;
 
   if (!strcmp(page, "id_credits")) {
-    lines.push_back(std::string("Thanks for choosing " NAME_SYM " ") +
-                    version_name + " (build " + build_number +
-                    "), open-source by ItsJokerZz.");
+    lines.push_back(trf("Thanks for choosing " NAME_SYM
+                        " %s (build %s), open-source by ItsJokerZz.",
+                        version_name, build_number));
   } else if (!strcmp(page, "id_about_credits")) {
     lines.assign(std::begin(credit_lines), std::end(credit_lines));
   } else if (!strcmp(page, "id_about_testers")) {
@@ -123,6 +124,6 @@ void append_qr_text(XMLDocument &doc, XMLElement *list, const char *page) {
 #endif
 
     add_label(doc, list, ("id_qr_text" + std::to_string(i + 1)).c_str(),
-              lines[i], true);
+              tr(lines[i]), true);
   }
 }

@@ -21,6 +21,7 @@ along with this program; see the file COPYING. If not, see
 #include "log.h"
 #include "sdk_defs.h"
 #include "system.h"
+#include "i18n.h"
 #include "system_includes.h"
 #include "version.h"
 
@@ -127,6 +128,7 @@ static std::string short_version(const char *full) {
 }
 
 int main() {
+  i18n_set_provider(ui_language_provider);
   hen_tmp_prepare();
   kill_threads();
   register_thread(pthread_self());

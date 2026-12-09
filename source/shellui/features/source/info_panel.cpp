@@ -20,6 +20,7 @@ along with this program; see the file COPYING. If not, see
 #include "log.h"
 #include "sdk_defs.h"
 #include "system.h"
+#include "i18n.h"
 #include "system_includes.h"
 #include "version.h"
 
@@ -105,8 +106,8 @@ std::vector<std::string> info_rows(int section, const std::string &native) {
     std::string value = info_value(kind, native);
 
     if (!value.empty())
-      lines.push_back(std::string(info_fields[kind].label) +
-                      (kind == kHenVersion ? " " : ": ") + value);
+      lines.push_back(std::string(tr(info_fields[kind].label)) +
+                      (kind == kHenVersion ? " " : ": ") + tr(value));
   }
 
   return lines;
@@ -245,6 +246,15 @@ void update_label(PanelLabel &label, InfoSection section, bool refresh) {
   set_property_value(widget, "Text", handle_target(label.replacement));
 }
 
+// The stock panel says it in English; our own replacement, which may still be
+// on screen, says it in the chosen language.
+bool starts_with_label(const std::string &text, const char *label) {
+  const std::string english = std::string(label) + ":";
+  const std::string shown = std::string(tr(label)) + ":";
+
+  return text.rfind(english, 0) == 0 || text.rfind(shown, 0) == 0;
+}
+
 void find_labels(MonoObject *panel) {
   MonoObject *child = get_field_value(panel, "firstChild");
 
@@ -252,11 +262,11 @@ void find_labels(MonoObject *panel) {
     std::string text = Mono_to_String((MonoString *)label_text(child));
     PanelLabel *slot = nullptr;
 
-    if (text.rfind("System Software:", 0) == 0)
+    if (starts_with_label(text, "System Software"))
       slot = &info_label;
-    else if (text.rfind("IP Address:", 0) == 0)
+    else if (starts_with_label(text, "IP Address"))
       slot = &network_label;
-    else if (text.rfind("Serial No:", 0) == 0)
+    else if (starts_with_label(text, "Serial No"))
       slot = &system_label;
 
     if (slot && !slot->widget)

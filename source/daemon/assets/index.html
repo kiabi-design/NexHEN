@@ -80,34 +80,81 @@ li:first-child{border-top:0}
 <script>
 const $ = s => document.querySelector(s);
 
+const RU = {
+  'PKG queue': 'Очередь PKG',
+  'URL, or a path on this console': 'Ссылка или путь на этой консоли',
+  'Package URL or path on this console': 'Ссылка на пакет или путь на этой консоли',
+  'Add': 'Добавить',
+  'Drop a .pkg file, or click to pick one': 'Перетащите .pkg файл или нажмите, чтобы выбрать',
+  'Delete uploaded .pkg after install (the console may still need it to resume)':
+    'Удалять загруженный .pkg после установки (консоли он может понадобиться для продолжения)',
+  'Package queue': 'Очередь пакетов',
+  'Loading queue…': 'Загрузка очереди…',
+  'Clear finished': 'Убрать завершённые',
+  'Nothing queued.': 'Очередь пуста.',
+  'Waiting': 'Ожидание',
+  'Paused': 'Пауза',
+  'Failed': 'Ошибка',
+  'Installed': 'Установлено',
+  'Pause': 'Пауза',
+  'Resume': 'Продолжить',
+  'Retry': 'Повторить',
+  'Stop': 'Стоп',
+  'Remove from the queue': 'Убрать из очереди',
+  'Request failed': 'Запрос не удался',
+  'Upload rejected': 'Загрузка отклонена',
+  'the connection closed before the console answered': 'соединение закрылось до ответа консоли',
+  'An upload is already running; wait for it to finish.': 'Загрузка уже идёт, дождитесь её окончания.',
+  'Only .pkg files can be installed.': 'Можно устанавливать только .pkg файлы.',
+  'Uploading': 'Загрузка',
+  'Installing': 'Установка',
+  'B': 'Б', 'KB': 'КБ', 'MB': 'МБ', 'GB': 'ГБ', 'TB': 'ТБ'
+};
+let language = 0;
+const t = s => (language === 1 && RU[s]) || s;
+
+function translatePage() {
+  document.documentElement.lang = language === 1 ? 'ru' : 'en';
+  document.title = t('PKG queue');
+  document.querySelector('h1').textContent = t('PKG queue');
+  $('#entry').placeholder = t('URL, or a path on this console');
+  $('#entry').setAttribute('aria-label', t('Package URL or path on this console'));
+  $('#add').textContent = t('Add');
+  $('#drop').textContent = t('Drop a .pkg file, or click to pick one');
+  const option = document.querySelector('label.opt');
+  option.lastChild.textContent = ' ' + t('Delete uploaded .pkg after install (the console may still need it to resume)');
+  $('#list').setAttribute('aria-label', t('Package queue'));
+  $('#clear').textContent = t('Clear finished');
+}
+
 function size(bytes) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let value = Number(bytes) || 0, unit = 0;
   while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
-  return value.toFixed(unit > 1 ? 1 : 0) + ' ' + units[unit];
+  return value.toFixed(unit > 1 ? 1 : 0) + ' ' + t(units[unit]);
 }
 
 function say(text, failed) {
   $('#result').className = failed ? 'note err' : 'note';
-  $('#result').textContent = text;
+  $('#result').textContent = t(text);
 }
 
 async function call(path, body) {
   const response = await fetch(path, body === undefined
     ? { cache: 'no-store' } : { method: 'POST', body, cache: 'no-store' });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Request failed');
+  if (!response.ok) throw new Error(t(data.error || 'Request failed'));
   return data;
 }
 
 function subtitle(item) {
   if (item.state === 'uploading')
-    return 'Uploading ' + size(item.sent) + ' / ' + size(item.size);
-  if (item.state === 'installing') return 'Installing ' + (Number(item.pct) || 0).toFixed(0) + '%';
-  if (item.state === 'paused') return item.msg || 'Paused';
-  if (item.state === 'error') return item.msg || 'Failed';
-  if (item.state === 'done') return item.msg || 'Installed';
-  return 'Waiting';
+    return t('Uploading') + ' ' + size(item.sent) + ' / ' + size(item.size);
+  if (item.state === 'installing') return t('Installing') + ' ' + (Number(item.pct) || 0).toFixed(0) + '%';
+  if (item.state === 'paused') return t(item.msg || 'Paused');
+  if (item.state === 'error') return t(item.msg || 'Failed');
+  if (item.state === 'done') return t(item.msg || 'Installed');
+  return t('Waiting');
 }
 
 function percent(item) {
@@ -119,14 +166,18 @@ function percent(item) {
 
 function actions(item) {
   const list = [];
-  if (item.state === 'installing' || item.state === 'waiting') list.push(['pause', 'Pause']);
-  if (item.state === 'paused') list.push(['resume', 'Resume']);
-  if (item.state === 'error' || item.state === 'done') list.push(['retry', 'Retry']);
-  if (item.state !== 'done') list.push(['cancel', 'Stop']);
+  if (item.state === 'installing' || item.state === 'waiting') list.push(['pause', t('Pause')]);
+  if (item.state === 'paused') list.push(['resume', t('Resume')]);
+  if (item.state === 'error' || item.state === 'done') list.push(['retry', t('Retry')]);
+  if (item.state !== 'done') list.push(['cancel', t('Stop')]);
   return list;
 }
 
 function draw(data) {
+  if (typeof data.lang === 'number' && data.lang !== language) {
+    language = data.lang;
+    translatePage();
+  }
   const items = data.items || [];
   $('#del').checked = !!data.deleteAfter;
   const rows = document.createDocumentFragment();
@@ -153,7 +204,7 @@ function draw(data) {
     const remove = document.createElement('button');
     remove.className = 'x';
     remove.textContent = '×';
-    remove.title = 'Remove from the queue';
+    remove.title = t('Remove from the queue');
     remove.dataset.act = 'remove';
     remove.dataset.id = item.id;
     const bar = document.createElement('span');
@@ -165,7 +216,7 @@ function draw(data) {
   if (!items.length) {
     const empty = document.createElement('li');
     empty.className = 'empty';
-    empty.textContent = 'Nothing queued.';
+    empty.textContent = t('Nothing queued.');
     rows.append(empty);
   }
   $('#list').replaceChildren(rows);
@@ -189,10 +240,10 @@ function uploadOne(file) {
       let data = {};
       try { data = JSON.parse(request.responseText); } catch (error) {}
       if (request.status < 300 && data.items) draw(data);
-      resolve(request.status < 300 ? '' : data.error || 'Upload rejected');
+      resolve(request.status < 300 ? '' : t(data.error || 'Upload rejected'));
     };
     request.onerror = request.onabort = () =>
-      resolve('the connection closed before the console answered');
+      resolve(t('the connection closed before the console answered'));
     request.send(file);
   });
 }

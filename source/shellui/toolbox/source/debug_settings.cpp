@@ -17,6 +17,7 @@ along with this program; see the file COPYING. If not, see
 */
 
 #include "shellui.h"
+#include "i18n.h"
 #include "system_includes.h"
 #include "xml.h"
 
@@ -25,7 +26,6 @@ along with this program; see the file COPYING. If not, see
 #include "mono_helpers.h"
 #include "mono_utilities.h"
 #include "toolbox_internal.h"
-#include "localization.h"
 
 static constexpr unsigned kDebugNoticeLimit = 36000;
 static constexpr int kDebugOpenDelay = 12;
@@ -80,12 +80,11 @@ bool debug_settings_pressed(MonoObject *scene) {
   }
 
   MonoObject *dialog =
-      show_message_dialog(scene, localize_ui("Debug Settings").c_str(),
-                          localize_ui(kDebugNoticeText).c_str(), "OK");
+      show_message_dialog(scene, tr("Debug Settings"), tr(kDebugNoticeText), tr("OK"));
 
   if (!dialog) {
     save_number_setting(SHELLUI_NUMBER_DEBUG_WARNED, 1);
-    ui_notify(localize_ui(kDebugNoticeText).c_str());
+    ui_notify(kDebugNoticeText);
     return true;
   }
 

@@ -18,6 +18,7 @@ along with this program; see the file COPYING. If not, see
 
 #include "log.h"
 #include "system.h"
+#include "i18n.h"
 #include "system_includes.h"
 
 #include "mono_defs.h"
@@ -203,7 +204,7 @@ void *confirm_thread(void *) {
 
 void report(MonoObject *element, const char *row, const char *toast) {
   if (element && set_property_value(element, "SecondTitle",
-                                    mono_string_new(Root_Domain, row))) {
+                                    mono_string_new(Root_Domain, tr(row)))) {
     MonoRoot manager(get_property_object(mono_object_get_class(element),
                                          element, "UIManager"));
     MonoRoot key(
@@ -256,10 +257,12 @@ void show_remote_play(MonoObject *, MonoObject *element) {
 
   char row[160], toast[160];
 
-  snprintf(row, sizeof(row), "Code %04u %04u   Account ID %s", pin / 10000,
-           pin % 10000, base64(account).c_str());
-  snprintf(toast, sizeof(toast), "Remote Play code %04u %04u", pin / 10000,
-           pin % 10000);
+  snprintf(row, sizeof(row), "%s",
+           trf("Code %04u %04u   Account ID %s", pin / 10000, pin % 10000,
+               base64(account).c_str())
+               .c_str());
+  snprintf(toast, sizeof(toast), "%s",
+           trf("Remote Play code %04u %04u", pin / 10000, pin % 10000).c_str());
 
   report(element, row, toast);
 

@@ -19,6 +19,7 @@ along with this program; see the file COPYING. If not, see
 #include "globals.h"
 #include "ipc.h"
 #include "payload.h"
+#include "i18n.h"
 #include "system_includes.h"
 #include "xml.h"
 
@@ -86,9 +87,9 @@ void append_payloads(XMLDocument &doc, XMLElement *list, bool automatic) {
     const std::string id = row_id(
         automatic ? kAutoPayloadPrefix : kPayloadPrefix, file.name, count);
     std::string second_title =
-        automatic       ? "Load this payload whenever " NAME_SYM " starts"
-        : file.autoload ? "Loads automatically with " NAME_SYM
-                        : "Start or stop this payload";
+        automatic       ? tr("Load this payload whenever " NAME_SYM " starts")
+        : file.autoload ? tr("Loads automatically with " NAME_SYM)
+                        : tr("Start or stop this payload");
     const std::string folder = parent_dir(file.path);
 
     if (folder != display_dir(PAYLOAD_DIR))
@@ -118,9 +119,10 @@ void append_payloads(XMLDocument &doc, XMLElement *list, bool automatic) {
   if (!count)
     add_label(doc, list,
               automatic ? "id_no_auto_payloads_label" : "id_no_payloads_label",
-              known ? "No payloads found in " + display_dir(PAYLOAD_DIR) +
-                          ", /data/payloads or payloads on a drive"
-                    : std::string("Payload list loading; reopen Toolbox"));
+              known ? trf("No payloads found in %s, /data/payloads or payloads "
+                          "on a drive",
+                          display_dir(PAYLOAD_DIR).c_str())
+                    : std::string(tr("Payload list loading; reopen Toolbox")));
 }
 
 #ifdef __ORBIS__
