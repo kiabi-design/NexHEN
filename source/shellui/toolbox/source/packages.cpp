@@ -257,7 +257,7 @@ struct PackageSource {
 std::vector<PackageSource> package_sources() {
   std::vector<PackageSource> sources;
 
-  for (const char *folder : {PKGS_DIR, DATA_DIR "pkgs"}) {
+  for (const char *folder : {PKGS_DIR, DATA_DIR "pkg"}) {
     std::string root = folder;
 
     while (root.size() > 1 && root.back() == '/')
