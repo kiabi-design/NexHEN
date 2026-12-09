@@ -170,7 +170,7 @@ static const char *help_text() {
          "  config get <key>     one setting, e.g. network.ttl_mode\n"
          "  config set <key> <v> change a setting (true/false or a number)\n"
          "  sysctl list <prefix> kernel parameters that start with a name,\n"
-         "                       e.g. sysctl list net.inet.ip\n"
+         "                       e.g. sysctl list net.inet.ip (* = all)\n"
          "  sysctl get <name>    read one numeric kernel parameter\n"
          "  services             each service, its setting and port\n"
          "  log [n]              last n lines of the daemon log (default 20)\n"
@@ -307,7 +307,7 @@ static std::string config_command(const std::vector<std::string> &words) {
 }
 
 #define SYSCTL_MAX_NAME 24
-#define SYSCTL_WALK_LIMIT 4000
+#define SYSCTL_WALK_LIMIT 30000
 #define SYSCTL_LIST_LINES 80
 
 /* Walks the kernel's parameter tree under net (CTL_NET = 4) with the
@@ -363,25 +363,34 @@ static std::string sysctl_command(const std::vector<std::string> &words) {
 
   if (words.size() == 3 && words[1] == "list") {
     const std::string &prefix = words[2];
-    int oid[SYSCTL_MAX_NAME] = {4};
+    const bool everything = prefix == "*";
+    int oid[SYSCTL_MAX_NAME] = {1};
     size_t length = 1;
-    int shown = 0, walked = 0;
+    int shown = 0, walked = 0, under_net = 0, last_error = 0;
     std::string out;
 
-    while (walked++ < SYSCTL_WALK_LIMIT) {
+    while (walked < SYSCTL_WALK_LIMIT) {
       int next[SYSCTL_MAX_NAME];
       size_t next_length = 0;
 
-      if (!sysctl_next(oid, length, next, next_length) || next[0] != 4)
+      if (!sysctl_next(oid, length, next, next_length)) {
+        last_error = errno;
         break;
+      }
 
+      walked++;
       memcpy(oid, next, next_length * sizeof(int));
       length = next_length;
 
       std::string name;
 
-      if (!sysctl_oid_name(oid, length, name) ||
-          name.compare(0, prefix.size(), prefix) != 0)
+      if (!sysctl_oid_name(oid, length, name))
+        continue;
+
+      if (name.compare(0, 4, "net.") == 0)
+        under_net++;
+
+      if (!everything && name.compare(0, prefix.size(), prefix) != 0)
         continue;
 
       std::string numbers;
@@ -393,14 +402,25 @@ static std::string sysctl_command(const std::vector<std::string> &words) {
         out += name + "  [" + numbers + "]\n";
     }
 
+    std::string summary = "Walked " + std::to_string(walked) +
+                          " parameters, " + std::to_string(under_net) +
+                          " of them under net. ";
+
+    if (walked >= SYSCTL_WALK_LIMIT)
+      summary += "Stopped at the walk limit.";
+    else if (last_error && last_error != ENOENT)
+      summary += "The walk ended: " + std::string(strerror(last_error)) + ".";
+    else
+      summary += "End of the tree.";
+
     if (!shown)
-      return "No parameter under net starts with " + prefix + "\n";
+      return "Nothing starts with " + prefix + ". " + summary + "\n";
 
     if (shown > SYSCTL_LIST_LINES)
       out += "... " + std::to_string(shown - SYSCTL_LIST_LINES) +
              " more; use a longer prefix\n";
 
-    return out;
+    return out + summary + "\n";
   }
 
   return "Usage: sysctl list <prefix> | sysctl get <name>\n";
