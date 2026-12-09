@@ -431,10 +431,17 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
   } else if (id.starts_with(kPackageAllPrefix)) {
     ipc_send(INSTALL_PKG, {package_source_root(id)});
     queue_page_refresh(element, open_page.c_str());
+  } else if (id == "id_language_en" || id == "id_language_ru") {
+    const int language = id == "id_language_ru" ? 1 : 0;
+
+    if (ipc_send(SET_SETTING, {"language", (int32_t)language})) {
+      queue_page_refresh(element, open_page.c_str());
+      notify(language ? "Язык интерфейса: русский" : "Interface language: English");
+    } else {
+      notify("Could not save the interface language");
+    }
   } else if (id.starts_with("id_selected_cheats_repo_")) {
     ipc_send(SET_SETTING, {"cheats.source", (int32_t)atoi(value.c_str())});
-  } else if (id.starts_with("id_language_")) {
-    ipc_send(SET_SETTING, {"language", (int32_t)atoi(value.c_str())});
   } else if (id.starts_with(kCheatPrefix)) {
     int32_t index = atoi(id.c_str() + strlen(kCheatPrefix));
 
