@@ -124,6 +124,12 @@ bool set_fan_target(unsigned target, std::string &error);
 
 void update_ttl_control();
 bool apply_ttl(bool restore_stock, std::string &error);
+int ttl_configured();
+bool ttl_kernel_value(int &value, std::string &error);
+bool ttl_set_value(int value, bool &saved, std::string &error);
+
+bool start_terminal();
+void stop_terminal();
 
 void warm_cheats(const std::string &tid);
 int reload_cheats();
