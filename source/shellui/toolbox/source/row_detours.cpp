@@ -433,6 +433,8 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     queue_page_refresh(element, open_page.c_str());
   } else if (id.starts_with("id_selected_cheats_repo_")) {
     ipc_send(SET_SETTING, {"cheats.source", (int32_t)atoi(value.c_str())});
+  } else if (id.starts_with("id_language_")) {
+    ipc_send(SET_SETTING, {"language", (int32_t)atoi(value.c_str())});
   } else if (id.starts_with(kCheatPrefix)) {
     int32_t index = atoi(id.c_str() + strlen(kCheatPrefix));
 

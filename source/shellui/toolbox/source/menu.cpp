@@ -35,6 +35,132 @@ static void note_row(const char *id, float pitch);
 #endif
 
 namespace {
+const char *localized(const char *text) {
+  if (!text || config_integer("language", 0) != 1)
+    return text ? text : "";
+  struct Pair { const char *en; const char *ru; };
+  static constexpr Pair words[] = {
+      {"Package Installer", "Установка пакетов"},
+      {"Installation Queue", "Очередь установки"},
+      {"Payloads", "Полезные нагрузки"},
+      {"Installed Payloads", "Установленные payload"},
+      {"Load at Startup", "Загрузка при запуске"},
+      {"Plugins", "Плагины"}, {"Cheats", "Читы"},
+      {"Cheat Source", "Источник читов"},
+      {"Download Cheats", "Скачать читы"},
+      {"Download All Cheats", "Скачать все читы"},
+      {"Configuration", "Настройки"},
+      {"Language", "Язык"},
+      {"Choose the toolbox interface language", "Выберите язык интерфейса NexHEN"},
+      {"Services", "Службы"},
+      {"BIN Loader", "BIN-загрузчик"}, {"ELF Loader", "ELF-загрузчик"},
+      {"FTP Server", "FTP-сервер"}, {"Kernel Log Server", "Сервер журнала ядра"},
+      {"Web Server", "Веб-сервер"}, {"Shell Server", "Shell-сервер"},
+      {"Debug Server", "Сервер отладки"}, {"Discord RPC Server", "Discord RPC-сервер"},
+      {"Game Overlay", "Оверлей в игре"}, {"Show Overlay", "Показывать оверлей"},
+      {"Position", "Положение"}, {"Colors", "Цвета"},
+      {"Label Red", "Красный цвет подписи"}, {"Label Green", "Зелёный цвет подписи"},
+      {"Label Blue", "Синий цвет подписи"}, {"Text Size", "Размер текста"},
+      {"Small", "Маленький"}, {"Medium", "Средний"}, {"Large", "Большой"},
+      {"Display Order", "Порядок отображения"}, {"FPS", "Частота кадров"},
+      {"Frame Time", "Время кадра"}, {"Lowest FPS", "Минимальный FPS"},
+      {"Average FPS", "Средний FPS"}, {"Play Time", "Время игры"},
+      {"Console Uptime", "Время работы консоли"}, {"CPU Frequency", "Частота CPU"},
+      {"CPU Usage", "Загрузка CPU"}, {"Thread Count", "Количество потоков"},
+      {"RAM Usage", "Использование RAM"}, {"VRAM Usage", "Использование VRAM"},
+      {"IP Address", "IP-адрес"}, {"Fan Speed", "Скорость вентилятора"},
+      {"Background", "Фон"}, {"Temperatures", "Температуры"},
+      {"Use Fahrenheit", "Использовать Фаренгейт"},
+      {"System", "Система"}, {"Fan Target", "Целевая температура вентилятора"},
+      {"Reset Fan Target", "Сброс температуры вентилятора"},
+      {"Connection Sharing TTL", "TTL общего подключения"},
+      {"Top Left", "Сверху слева"}, {"Top Right", "Сверху справа"},
+      {"Bottom Left", "Снизу слева"}, {"Bottom Right", "Снизу справа"},
+      {"Top Center", "Сверху по центру"}, {"Bottom Center", "Снизу по центру"},
+      {"Off", "Выкл."}, {"None", "Нет"}, {"Both", "Оба"},
+      {"Red channel of the captions", "Красный канал подписей"},
+      {"Green channel of the captions", "Зелёный канал подписей"},
+      {"Blue channel of the captions", "Синий канал подписей"},
+      {"Screen corner the overlay sits in", "Угол экрана для оверлея"},
+      {"Turns the whole overlay on or off", "Полностью включает или выключает оверлей"},
+      {"Performance stats drawn over games", "Статистика производительности поверх игры"},
+      {"Choose the toolbox interface language", "Выберите язык интерфейса NexHEN"},
+      {"English", "Английский"}, {"Русский", "Русский"},
+
+      {"Value Red", "Красный цвет значения"}, {"Value Green", "Зелёный цвет значения"},
+      {"Value Blue", "Синий цвет значения"},
+      {"Background Red", "Красный цвет фона"}, {"Background Green", "Зелёный цвет фона"},
+      {"Background Blue", "Синий цвет фона"}, {"Background Opacity", "Непрозрачность фона"},
+      {"Used / Total", "Занято / Всего"}, {"Used / Total (%)", "Занято / Всего (%)"},
+      {"Percentage", "Проценты"}, {"Used", "Занято"},
+      {"CPU", "CPU"}, {"SoC", "SoC"}, {"On", "Вкл."},
+      {"Off (system default)", "Выкл. (по умолчанию)"},
+      {"65 (phone hotspot)", "65 (точка доступа телефона)"},
+      {"Custom (network.ttl_custom)", "Пользовательское значение"},
+      {"Console Info Overlay", "Информация о консоли"},
+      {"Mount USB and External Drives", "Подключать USB и внешние диски"},
+      {"Show Title IDs on Home Screen", "Показывать Title ID на главном экране"},
+      {"Close Disc Player on Load", "Закрывать проигрыватель диска при запуске"},
+      {"Eject Disc on Load", "Извлекать диск при запуске"},
+      {"Remote Play", "Дистанционная игра"},
+      {"Debug Menu", "Меню отладки"},
+      {"Mini Menu", "Мини-меню"}, {"Full Menu", "Полное меню"},
+      {"Date and Time", "Дата и время"},
+      {"Update Date and Time", "Обновить дату и время"},
+      {"Update Source", "Источник времени"},
+      {"Network (time1.google.com)", "Сеть (time1.google.com)"},
+      {"Update at Startup", "Обновлять при запуске"},
+      {"Controller Shortcuts", "Быстрые команды контроллера"},
+      {"Open Toolbox", "Открыть NexHEN"},
+      {"Open Cheats", "Открыть читы"},
+      {"Debug", "Отладка"}, {"Close Running App", "Закрыть запущенное приложение"},
+      {"Reload ShellUI", "Перезапустить ShellUI"},
+      {"Restart Daemon", "Перезапустить демон"},
+      {"Debug Settings", "Настройки отладки"}, {"About", "О программе"},
+      {"Where cheat downloads come from", "Источник загрузки читов"},
+      {"Gets the latest cheats for the running game", "Загружает последние читы для запущенной игры"},
+      {"Gets every cheat there is; no game needs to be running", "Загружает все доступные читы; запуск игры не требуется"},
+      {"Waiting, installing and completed packages", "Ожидающие, устанавливаемые и завершённые пакеты"},
+      {"Start payloads and choose what loads with " NAME_SYM, "Запускает payload и выбирает, что загружать вместе с NexHEN"},
+      {"Choose automatic payloads", "Выберите payload для автоматической загрузки"},
+      {"Load plugins into the running game", "Загружает плагины в запущенную игру"},
+      {"Cheats for the running game and cheat downloads", "Читы для запущенной игры и их загрузка"},
+      {"Services, game overlay and system", "Службы, игровой оверлей и система"},
+      {"Red, green and blue for the overlay", "Красный, зелёный и синий цвета оверлея"},
+      {"Choose which stats come first", "Выберите порядок статистики"},
+      {"Frame rate of the running game", "Частота кадров запущенной игры"},
+      {"How long each frame takes, in milliseconds", "Время обработки одного кадра в миллисекундах"},
+      {"The lowest frame rate since the game opened", "Минимальная частота кадров с момента запуска игры"},
+      {"The average frame rate since the game opened", "Средняя частота кадров с момента запуска игры"},
+      {"How long the running game has been open", "Время с момента запуска игры"},
+      {"How long the console has been on", "Время работы консоли"},
+      {"Current CPU clock speed", "Текущая тактовая частота CPU"},
+      {"System memory in use", "Использование системной памяти"},
+      {"Video memory in use", "Использование видеопамяти"},
+      {"Network address of this console", "Сетевой адрес консоли"},
+      {"Current cooling fan duty cycle", "Текущая скорость вентилятора"},
+      {"CPU, SoC or both", "CPU, SoC или оба значения"},
+      {"Shows temperatures in °F", "Показывает температуру в °F"},
+      {"Fan, drives, disc and home screen", "Вентилятор, накопители, диск и главный экран"},
+      {"Temperature the fan works to hold", "Температура, которую поддерживает вентилятор"},
+      {"Restores the stock temperature target", "Восстанавливает стандартную целевую температуру"},
+      {"Packet TTL; 65 suits a phone hotspot", "TTL пакетов; значение 65 подходит для точки доступа телефона"},
+      {"Pair a phone, PC or handheld with this console", "Подключите телефон, ПК или портативное устройство к консоли"},
+      {"Set the clock from the network or to a fixed date", "Настройка часов по сети или вручную"},
+      {"Sets the console clock now from the chosen source", "Устанавливает время консоли из выбранного источника"},
+      {"Where the date and time come from", "Источник даты и времени"},
+      {"Sets the clock every time ", "Устанавливает время при каждом запуске "},
+      {"Open the toolbox, even while a game is running", "Открывает меню даже во время игры"},
+      {"Opens cheats for the running game", "Открывает читы для запущенной игры"},
+      {"Closes the foreground application through ShellCore", "Закрывает активное приложение через ShellCore"},
+      {"The console's own debug settings", "Системные настройки отладки консоли"},
+      {"Version, credits and support", "Версия, авторы и поддержка"},
+  };
+  for (const Pair &pair : words)
+    if (!strcmp(text, pair.en))
+      return pair.ru;
+  return text;
+}
 #ifdef __PROSPERO__
 
 struct LinkedPage {
@@ -133,7 +259,7 @@ void append_item(XMLDocument &doc, XMLElement *list, const ToolboxItem &item,
               file    ? "link"
               : gated ? "button"
                       : item.type,
-              item.id, item.title, item_detail(item), icon_for(item));
+              item.id, localized(item.title), localized(item_detail(item).c_str()), icon_for(item));
 
   if (file) {
     element->SetAttribute("file", file);
@@ -169,9 +295,11 @@ void append_item(XMLDocument &doc, XMLElement *list, const ToolboxItem &item,
         "value", (shellui_options() & setting_bit(item.id)) ? "1" : "0");
 
   if (dropdown)
-    element->SetAttribute("value", is_overlay_choice(item.id)
-                                       ? overlay_choice_value(item.id)
-                                       : 0);
+    element->SetAttribute("value", !strcmp(item.id, "id_language")
+                                       ? config_integer("language", 0)
+                                       : is_overlay_choice(item.id)
+                                             ? overlay_choice_value(item.id)
+                                             : 0);
 #endif
 #ifdef __PROSPERO__
   if (!strcmp(item.type, "toggle_switch"))
@@ -179,6 +307,8 @@ void append_item(XMLDocument &doc, XMLElement *list, const ToolboxItem &item,
 
   if (!strcmp(item.id, "id_selected_cheats_repo"))
     element->SetAttribute("value", config_integer("cheats.source", 0));
+  if (!strcmp(item.id, "id_language"))
+    element->SetAttribute("value", config_integer("language", 0));
 #endif
 
   append_about_page(doc, element, item.id);
