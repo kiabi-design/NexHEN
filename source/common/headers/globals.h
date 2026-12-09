@@ -87,7 +87,7 @@ static inline void hen_tmp_prepare() {
 
 #define CHEATS_DIRECTORY HEN_DIRECTORY "cheats/"
 #define PAYLOAD_DIR HEN_DIRECTORY "payloads/"
-#define PKGS_DIR HEN_DIRECTORY "pkg/"
+#define PKGS_DIR HEN_DIRECTORY "pkgs/"
 #define PLUGIN_DIR HEN_DIRECTORY "plugins/"
 
 #define DISC_PASS_MARKER HEN_TMP "nexhen-disc-pass"
