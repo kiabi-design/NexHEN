@@ -30,6 +30,7 @@ along with this program; see the file COPYING. If not, see
 #include "mono_helpers.h"
 #include "overlay.h"
 #include "toolbox_internal.h"
+#include "localization.h"
 
 #ifdef __PROSPERO__
 std::vector<pkg_file_ident> pkg_files;
@@ -293,6 +294,15 @@ std::vector<PackageFile> source_files(const PackageSource &source,
 }
 
 std::string package_count(size_t count) {
+  if (config_integer("language", 0) == 1) {
+    const size_t last_two = count % 100;
+    const size_t last = count % 10;
+    const char *word = last_two >= 11 && last_two <= 14 ? "пакетов"
+                       : last == 1                    ? "пакет"
+                       : last >= 2 && last <= 4       ? "пакета"
+                                                      : "пакетов";
+    return std::to_string(count) + " " + word;
+  }
   return std::to_string(count) + (count == 1 ? " package" : " packages");
 }
 
@@ -312,7 +322,7 @@ void append_package_source(XMLDocument &doc, XMLElement *list,
 
     add_row(doc, list, "button", kPackageAllPrefix + source.key, "Install All",
             "Queues " + what, "download_all")
-        ->SetAttribute("confirm", ("Queue " + what + "?").c_str());
+        ->SetAttribute("confirm", localize_ui("Queue " + what + "?").c_str());
     list->LastChildElement()->SetAttribute("confirm_phrase", kConfirmPhrase);
   }
 
@@ -420,7 +430,7 @@ void append_queue(XMLDocument &doc, XMLElement *list) {
 
   add_row(doc, list, "button", "id_clear_pkg_queue", "Clear Queue",
           "Removes every entry; one that is installing is cancelled", "trash")
-      ->SetAttribute("confirm", "Remove every entry from the queue?");
+      ->SetAttribute("confirm", localize_ui("Remove every entry from the queue?").c_str());
   list->LastChildElement()->SetAttribute("confirm_phrase", kConfirmPhrase);
 }
 

@@ -26,6 +26,7 @@ along with this program; see the file COPYING. If not, see
 #include "mono_funcs.h"
 #include "mono_helpers.h"
 #include "toolbox_internal.h"
+#include "localization.h"
 
 namespace {
 #ifdef __ORBIS__
@@ -138,10 +139,12 @@ XMLElement *add_row(XMLDocument &doc, XMLElement *list, const char *tag,
   XMLElement *row = doc.NewElement(tag);
 
   row->SetAttribute("id", id.c_str());
-  row->SetAttribute("title", title.c_str());
+  const std::string ui_title = localize_ui(title);
+  const std::string ui_detail = localize_ui(second_title);
+  row->SetAttribute("title", ui_title.c_str());
 
   if (!second_title.empty())
-    row->SetAttribute("second_title", second_title.c_str());
+    row->SetAttribute("second_title", ui_detail.c_str());
 
   if (icon)
     set_icon(row, icon);
@@ -172,7 +175,8 @@ XMLElement *begin_settings_doc(XMLDocument &doc, const char *id,
   XMLElement *list = doc.NewElement("setting_list");
 
   list->SetAttribute("id", id);
-  list->SetAttribute("title", title.c_str());
+  const std::string ui_title = localize_ui(title);
+  list->SetAttribute("title", ui_title.c_str());
   root->InsertEndChild(list);
 
   return list;
@@ -205,7 +209,7 @@ void append_footer(XMLDocument &doc, XMLElement *list) {
     XMLElement *entry = doc.NewElement("footer_item");
 
     entry->SetAttribute("id", hint[0]);
-    entry->SetAttribute("title", hint[1]);
+    entry->SetAttribute("title", localize_ui(hint[1]).c_str());
     footer->InsertEndChild(entry);
   }
 

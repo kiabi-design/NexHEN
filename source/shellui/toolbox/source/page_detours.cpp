@@ -38,6 +38,7 @@ along with this program; see the file COPYING. If not, see
 #include "nav_patch.h"
 #include "overlay.h"
 #include "ui.h"
+#include "localization.h"
 
 #include <cmath>
 #include <sys/syscall.h>
@@ -638,7 +639,7 @@ bool boot_helper_detour(MonoString *uri, int opt,
                         MonoString *titleIdForBootAction) {
   if (uri && Mono_to_String(uri).find("nexhenClose=1") != std::string::npos) {
     if (!ipc_send(EXIT_APP, {}))
-      notify("There is no running app to close");
+      notify(localize_ui("There is no running app to close").c_str());
 
     return true;
   }
