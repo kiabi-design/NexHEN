@@ -80,6 +80,10 @@ inline constexpr ToolboxItem toolbox_items[] = {
      "Gets every cheat there is; no game needs to be running", "download_all"},
     {"", "id_config", "Configuration", "setting_list",
      "Services, game overlay and system", "settings"},
+    {"id_config", "id_language", "Language", "list",
+     "Choose the toolbox interface language", nullptr},
+    {"id_language", "id_language_en", "English", "list_item", "", nullptr},
+    {"id_language", "id_language_ru", "Русский", "list_item", "", nullptr},
     {"id_config", "id_services", "Services", "setting_list",
      "Servers that start with " NAME_SYM, "services"},
 #ifdef __ORBIS__
