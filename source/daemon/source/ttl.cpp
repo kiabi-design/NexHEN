@@ -168,3 +168,44 @@ void update_ttl_control() {
 
   reported = error;
 }
+
+int ttl_configured() { return configured_ttl(); }
+
+bool ttl_kernel_value(int &value, std::string &error) {
+  std::lock_guard<std::mutex> guard(ttl_mutex);
+
+  return read_ttl(value, error);
+}
+
+/* 0 turns the setting off; 64, 65 and 128 pick their toolbox presets; any
+ * other value from 1 to 255 is stored as the custom TTL. `saved` tells the
+ * caller whether the choice reached config.ini even if applying it failed. */
+bool ttl_set_value(int value, bool &saved, std::string &error) {
+  saved = false;
+
+  if (value < 0 || value > 255) {
+    error = "TTL must be 0 (off) or 1 to 255";
+    return false;
+  }
+
+  unsigned mode = TTL_MODE_CUSTOM;
+
+  if (value == 0)
+    mode = TTL_MODE_OFF;
+  else if (value == 65)
+    mode = TTL_MODE_65;
+  else if (value == 64)
+    mode = TTL_MODE_64;
+  else if (value == 128)
+    mode = TTL_MODE_128;
+
+  if ((mode == TTL_MODE_CUSTOM && !set_config_int("network.ttl_custom", value)) ||
+      !set_config_int("network.ttl_mode", (int)mode)) {
+    error = "Cannot save config.ini";
+    return false;
+  }
+
+  saved = true;
+
+  return apply_ttl(true, error);
+}
