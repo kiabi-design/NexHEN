@@ -276,7 +276,7 @@ std::vector<PackageSource> package_sources() {
                               ? std::string("USB ")
                               : std::string(tr("Extended Storage")) + " ") +
                              std::to_string(index),
-                         "/mnt/" + name + "/pkgs",
+                         "/mnt/" + name + "/pkg",
                          *family == 'u' ? "usb" : "drive"});
     }
 
