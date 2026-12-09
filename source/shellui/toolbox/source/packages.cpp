@@ -192,7 +192,7 @@ struct PackageFile {
 std::vector<PackageFile> package_files() {
   std::vector<PackageFile> files;
 
-  for (const std::string &line : split_lines(daemon_list(LIST_PKG))) {
+  for (const std::string &line : split_lines(daemon_list(LIST_PKGS))) {
     std::vector<std::string> fields = split_fields(line, 5);
 
     if (fields.empty())
@@ -209,7 +209,7 @@ std::vector<PackageFile> package_files() {
 
 #ifdef __PROSPERO__
   if (files.empty())
-    for (const fs::path &path : find_files(PKG_DIR, {".pkg"}, "PKG"))
+    for (const fs::path &path : find_files(PKGS_DIR, {".pkg"}, "PKG"))
       files.push_back(
           {path.string(), fsize(path.string().c_str()), "", "", ""});
 #endif
@@ -257,7 +257,7 @@ struct PackageSource {
 std::vector<PackageSource> package_sources() {
   std::vector<PackageSource> sources;
 
-  for (const char *folder : {PKG_DIR, DATA_DIR "pkg"}) {
+  for (const char *folder : {PKGS_DIR, DATA_DIR "pkgs"}) {
     std::string root = folder;
 
     while (root.size() > 1 && root.back() == '/')
@@ -276,7 +276,7 @@ std::vector<PackageSource> package_sources() {
                               ? std::string("USB ")
                               : std::string(tr("Extended Storage")) + " ") +
                              std::to_string(index),
-                         "/mnt/" + name + "/pkg",
+                         "/mnt/" + name + "/pkgs",
                          *family == 'u' ? "usb" : "drive"});
     }
 
@@ -285,7 +285,7 @@ std::vector<PackageSource> package_sources() {
 
 std::vector<PackageFile> source_files(const PackageSource &source,
                                       const std::vector<PackageFile> &files) {
-  const std::string prefix = source.root + "/", own = PKG_DIR;
+  const std::string prefix = source.root + "/", own = PKGS_DIR;
   const bool outer = prefix.size() < own.size();
   std::vector<PackageFile> found;
 
@@ -352,9 +352,9 @@ void append_package_source(XMLDocument &doc, XMLElement *list,
   }
 
   if (!count)
-    add_label(doc, list, "id_no_pkg_label", tr("No packages here"));
+    add_label(doc, list, "id_no_pkgs_label", tr("No packages here"));
   else if (files.size() > count)
-    add_label(doc, list, "id_more_pkg_label",
+    add_label(doc, list, "id_more_pkgs_label",
               trf("Showing %u of %u · Install All queues every one",
                   (unsigned)count, (unsigned)files.size()));
 }
@@ -386,7 +386,7 @@ void append_packages(XMLDocument &doc, XMLElement *list) {
   }
 
   if (!count)
-    add_label(doc, list, "id_no_pkg_label",
+    add_label(doc, list, "id_no_pkgs_label",
               tr("No packages found on any drive"));
 
   add_label(doc, list, "id_pkg_upload_hint", package_upload_hint());
