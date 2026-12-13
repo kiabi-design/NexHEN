@@ -85,10 +85,10 @@ static inline void hen_tmp_prepare() {
 #define ASSETS_DIR HEN_DIRECTORY "assets/"
 #define ICONS_DIR ASSETS_DIR "icons/"
 
-#define CHEATS_DIRECTORY HEN_DIRECTORY "cheats/"
+#define CHEATS_DIRECTORY HEN_DIRECTORY "cheat/"
 #define PAYLOAD_DIR HEN_DIRECTORY "payloads/"
 #define PKGS_DIR HEN_DIRECTORY "pkg/"
-#define PLUGIN_DIR HEN_DIRECTORY "plugins/"
+#define PLUGIN_DIR HEN_DIRECTORY "plugin/"
 
 #define DISC_PASS_MARKER HEN_TMP "nexhen-disc-pass"
 #define CLOCK_MARKER HEN_TMP "nexhen-clock"
