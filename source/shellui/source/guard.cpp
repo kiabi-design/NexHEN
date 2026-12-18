@@ -28,6 +28,7 @@ along with this program; see the file COPYING. If not, see
 #include "version.h"
 
 #include "core.h"
+#include "ingame_menu.h"
 #include "folders.h"
 #include "mono_defs.h"
 #include "mono_funcs.h"
@@ -115,6 +116,7 @@ void *shellui_worker(void *argument) {
   bool welcome_pending = first_load_since_boot();
 
   install_mono_hooks();
+  ingame_menu_init();
   c->ready = 3;
 
   unsigned failures = 0;
