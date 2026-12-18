@@ -29,6 +29,7 @@ along with this program; see the file COPYING. If not, see
 #include "mono_hooks.h"
 #include "mono_utilities.h"
 #include "overlay.h"
+#include "ingame_menu.h"
 
 #include "overlay_internal.h"
 #include <time.h>
@@ -1047,6 +1048,7 @@ void update_game_overlay() {
     Set_Property(panel_class(), accent, "Width", kAccentWidth);
     Set_Property(panel_class(), accent, "Height", height + kPanelPad * 2.0f);
   }
+  update_ingame_menu();
 }
 
 #ifdef __PROSPERO__
@@ -1064,3 +1066,9 @@ void *overlay_thread(void *) {
 }
 
 #endif
+
+// In-Game Menu update (called at end of update_game_overlay)
+void update_ingame_menu() {
+    ingame_menu_update();
+}
+

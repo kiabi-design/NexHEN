@@ -344,6 +344,7 @@ static void *app_thread(void *) {
     pid_t current_pid = app_pid();
     std::string current_tid = app_tid();
     const process_info running = front_app();
+    pad_hooks_on_game_change(current_pid);
 
     if (time(nullptr) - running.start_seconds >= GAME_SETTLE_SECONDS)
       warm_cheats(current_tid);
@@ -396,6 +397,7 @@ static void *app_thread(void *) {
       reap_sandboxes(mounted_sandbox);
 
       if (tid != SHELLUI_TID &&
+        pad_hooks_on_game_change(current_pid);
           (tid.starts_with("CUSA") || tid.starts_with("PPSA"))) {
         hen_log(INFO, "[Monitor] Target game detected: %s (PID %d)",
                 tid.c_str(), current_pid);
@@ -752,6 +754,7 @@ int main() {
   autoload_payloads();
   apply_elfldr_setting();
 
+  pad_hooks_init();
 #ifdef __PROSPERO__
 
   touch_file(DAEMON_READY_MARKER);
@@ -801,6 +804,7 @@ int main() {
 
   daemon_stopping = true;
   stop_terminal();
+  pad_hooks_shutdown();
   stop_pkg_server();
   ipc_close(listeners);
 

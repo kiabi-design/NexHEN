@@ -111,3 +111,10 @@ void remove_info_panel();
 #ifdef __PROSPERO__
 void *overlay_thread(void *);
 #endif
+
+// In-Game Menu
+#include "ingame_menu.h"
+
+void update_ingame_menu();
+bool ingame_menu_handle_pad(uint32_t buttons, uint32_t prev_buttons);
+

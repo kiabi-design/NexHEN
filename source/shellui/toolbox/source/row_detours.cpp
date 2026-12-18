@@ -129,7 +129,6 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
         open_debug_settings();
 
       return;
-    }
 
     if (id == "id_remote_play") {
       MonoRoot manager(
@@ -142,19 +141,16 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
       show_remote_play(scene.get(), element);
 
       return;
-    }
 
     if (queue_package_action(id)) {
       refresh_soon();
       return;
-    }
 
     if (queue_toolbox_action(id)) {
       if (id == "id_clear_pkg_queue")
         refresh_soon();
 
       return;
-    }
 
     if (queue_cheat_action(id, get_property_value(element, "Value")))
       return;
@@ -167,7 +163,6 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
         refresh_soon();
 
       return;
-    }
 
     if (uint64_t bit = setting_bit(id)) {
       std::string value = get_property_value(element, "Value");
@@ -176,8 +171,35 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
         queue_setting(bit, value == "1");
 
       return;
-    }
 
+    // In-Game Menu settings
+    if (id == "id_config_ingame_menu_enable") {
+      std::string value = get_property_value(element, "Value");
+      if (value == "0" || value == "1")
+        ipc_send(SET_SETTING, {"menu.enabled", value == "1"});
+      return;
+    if (id == "id_config_ingame_menu_swallow") {
+      std::string value = get_property_value(element, "Value");
+      if (value == "0" || value == "1")
+        ipc_send(SET_SETTING, {"menu.swallow_input", value == "1"});
+      return;
+    if (id == "id_config_ingame_menu_preset") {
+      std::string value = get_property_value(element, "Value");
+      if (!value.empty() && value.size() <= 1 && value[0] >= '0 && value[0] <= '4)
+        ipc_send(SET_SETTING, {"menu.preset", (int32_t)(value[0] - '0')});
+      return;
+    if (id == "id_config_ingame_menu_hold_ms") {
+      // Cycle through common hold times: 1000, 2000, 3000, 4000, 5000
+      static const int hold_times[] = {1000, 2000, 3000, 4000, 5000};
+      std::string value = get_property_value(element, "Value");
+      int current = value.empty() ? 3000 : atoi(value.c_str());
+      int next = 3000;
+      for (int i = 0; i < 5; i++) {
+        if (hold_times[i] > current) { next = hold_times[i]; break; }
+      }
+      set_property_value(element, "Value", mono_string_new(Root_Domain, std::to_string(next).c_str()));
+      ipc_send(SET_SETTING, {"menu.hold_ms", next});
+      return;
     if (is_toolbox_placeholder(id))
       return;
   }
@@ -220,14 +242,27 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
           continue;
 
         release_handle(&overlay_list_elements[i]);
-        overlay_list_elements[i] = mono_gchandle_new(element, 0);
-        set_overlay_list_value(element, OverlayListId(i));
       }
+    } else if (id == "id_config_ingame_menu_enable") {
+      config_map values = read_config();
+      bool enabled = config_flag(values, "menu.enabled");
+      set_property_value(element, "Value", mono_string_new(Root_Domain, enabled ? "1" : "0"));
+    } else if (id == "id_config_ingame_menu_swallow") {
+      config_map values = read_config();
+      bool enabled = config_flag(values, "menu.swallow_input");
+      set_property_value(element, "Value", mono_string_new(Root_Domain, enabled ? "1" : "0"));
+    } else if (id == "id_config_ingame_menu_preset") {
+      config_map values = read_config();
+      int preset = config_number(values, "menu.preset", 0);
+      char val[2] = {char('0' + preset), 0};
+      set_property_value(element, "Value", mono_string_new(Root_Domain, val));
+    } else if (id == "id_config_ingame_menu_hold_ms") {
+      config_map values = read_config();
+      int hold_ms = config_number(values, "menu.hold_ms", 3000);
+      set_property_value(element, "Value", mono_string_new(Root_Domain, std::to_string(hold_ms).c_str()));
     } else if (is_toolbox_placeholder(id)) {
       Set_Property(mono_object_get_class(element), element, "Enabled", false);
-    }
   }
-
   original<void (*)(MonoObject *, MonoObject *, MonoObject *)>(
       settings_create_hook)(instance, element, event);
 
@@ -255,7 +290,6 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
         release_handle(slot);
         *slot = mono_gchandle_new_weakref(element, 0);
       }
-    }
 
     if (is_overlay_choice(id) && overlay_integer_index(id) < 0)
       set_overlay_list_value(element, id.c_str());
@@ -268,7 +302,6 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
       if (page.get() && get_property_value(page.get(), "Title") != title)
         set_property_value(page.get(), "Title",
                            mono_string_new(Root_Domain, title.c_str()));
-    }
 
     if (payload_toggle_value(id, enabled)) {
       set_property_value(element, "Value",
@@ -292,7 +325,6 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
         release_handle(slot);
         *slot = mono_gchandle_new(element, 0);
       }
-    }
   }
 }
 
@@ -397,7 +429,6 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
 
       ipc_send(INSTALL_PKG, {pkg.full_path});
       break;
-    }
   } else if (id.starts_with(kQueuePrefix)) {
     for (const pkg_file_ident &row : pkg_queue_rows) {
       if (row.ident != id)
@@ -405,7 +436,6 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
 
       ipc_send(INSTALL_PKG, {row.full_path});
       break;
-    }
   } else if (id.starts_with("id_config_services_")) {
     ipc_send(SET_SETTING, {"services." + service_suffix(id), value == "1"});
   } else if (id == std::string(kFolderPickPrefix) + "new") {
@@ -459,7 +489,6 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     } else {
       ipc_send(SET_SETTING, {"fan.target", (int32_t)stock});
       notify("Fan target reset to %d C", stock);
-    }
   } else if (int number = number_setting_index(id); number >= 0) {
     save_number_setting(number, list_choice(value));
 
@@ -506,7 +535,6 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
 
       ipc_send(SET_PLUGIN, {-1, row.file, !on, row.full_path});
       break;
-    }
   } else if (id.starts_with(kPayloadPrefix) ||
              id.starts_with(kAutoPayloadPrefix) ||
              id.starts_with(kPluginPrefix)) {
@@ -548,7 +576,6 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
           }
         }
       }
-    }
   }
 
   return OnPress_orig(Instance, element, e);
@@ -585,21 +612,18 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
     if (!Legacy_assembly) {
       hen_log(ERROR, "[Version] Could not open the assembly");
       return OnPreCreate_orig(Instance, element);
-    }
 
     MonoImage *leg_img = mono_assembly_get_image(Legacy_assembly);
 
     if (!leg_img) {
       hen_log(ERROR, "[Version] Could not get the assembly image");
       return OnPreCreate_orig(Instance, element);
-    }
 
     MonoClass *klass = mono_class_from_name(leg_img, UI3_dec, "SettingElement");
 
     if (!klass) {
       hen_log(ERROR, "[Version] Could not find the settings class");
       return OnPreCreate_orig(Instance, element);
-    }
 
     MonoProperty *s_Property =
         mono_class_get_property_from_name(klass, "Value");
@@ -607,14 +631,12 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
     if (s_Property == NULL) {
       hen_log(ERROR, "[Version] Could not find the version property");
       return OnPreCreate_orig(Instance, element);
-    }
 
     set_value_method = mono_property_get_set_method(s_Property);
 
     if (set_value_method == NULL) {
       hen_log(ERROR, "[Version] Could not find the version setter");
       return OnPreCreate_orig(Instance, element);
-    }
   }
 
   bool enabled = false;
@@ -655,7 +677,6 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
       enabled = std::find(titles.begin(), titles.end(), row.full_path) !=
                 titles.end();
       break;
-    }
   }
 
   if (!xml_files.empty()) {
@@ -688,7 +709,6 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
           }
         }
       }
-    }
   }
 
   if (id != "id_config_overlay_colors" &&
