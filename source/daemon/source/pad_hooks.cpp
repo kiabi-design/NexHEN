@@ -46,6 +46,18 @@ along with this program; see the file COPYING. If not, see
 #include <link.h>
 #endif
 
+// _r_debug is not declared in link.h on PS4, declare it here
+extern "C" {
+    struct r_debug {
+        int r_version;
+        struct link_map *r_map;
+        void (*r_brk)(void);
+        enum { RT_CONSISTENT, RT_ADD, RT_DELETE } r_state;
+        const char *r_ldbase;
+    };
+    extern struct r_debug _r_debug;
+}
+
 // Internal state
 namespace {
     std::mutex g_mutex;

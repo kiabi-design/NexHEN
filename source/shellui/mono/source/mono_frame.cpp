@@ -96,10 +96,8 @@ static void handle_ingame_menu_trigger() {
   static int menu_hotkey = 6;        // L3 + R3 = 0x0006
   static int menu_hold_ms = 3000;
   static int menu_preset = 0;
-  static bool menu_swallow_input = true;
   static uint32_t prev_buttons = 0;
   static int hold_frame_count = 0;
-  static bool was_held = false;
   static int config_reload_frame = 0;
 
   if (!initialized) {
@@ -108,7 +106,6 @@ static void handle_ingame_menu_trigger() {
     menu_hotkey = config_number(cfg, "menu.hotkey", 6);
     menu_hold_ms = config_number(cfg, "menu.hold_ms", 3000);
     menu_preset = config_number(cfg, "menu.preset", 0);
-    menu_swallow_input = config_flag(cfg, "menu.swallow_input");
     initialized = true;
   }
 
@@ -120,7 +117,6 @@ static void handle_ingame_menu_trigger() {
     menu_hotkey = config_number(cfg, "menu.hotkey", 6);
     menu_hold_ms = config_number(cfg, "menu.hold_ms", 3000);
     menu_preset = config_number(cfg, "menu.preset", 0);
-    menu_swallow_input = config_flag(cfg, "menu.swallow_input");
   }
 
   if (!menu_enabled)
@@ -169,12 +165,10 @@ static void handle_ingame_menu_trigger() {
       int hold_frames = (menu_hold_ms + 15) / 16; // ~16ms per frame at 60fps
       if (hold_frame_count >= hold_frames) {
         trigger = true;
-        was_held = true;
       }
     } else {
       // Combo released
       hold_frame_count = 0;
-      was_held = false;
     }
   }
 
