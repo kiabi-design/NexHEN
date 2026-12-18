@@ -551,7 +551,7 @@ require_assets() {
 }
 
 prerequisites_ps4() {
-    build_elfldr ps4 build/ps4/elfldr-ps4.bin:elfldr-ps4.bin build/ps4/elfldr-ps4.elf:elfldr-ps4.elf &&
+    build_elfldr ps4 build/ps4/elfldr_nxg-ps4.bin:elfldr-ps4.bin build/ps4/elfldr_nxg-ps4.elf:elfldr-ps4.elf &&
         build_service binldr "$BINLDR_REPO" Makefile.ps4 build/binldr.elf "" arg &&
         build_services ps4 &&
         require_assets elfldr-ps4.bin elfldr-ps4.elf binldr.elf ftpsrv.elf klogsrv.elf websrv.elf shsrv.elf \
