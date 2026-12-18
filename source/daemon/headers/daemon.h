@@ -23,6 +23,7 @@ along with this program; see the file COPYING. If not, see
 #include <cstdint>
 #include <string>
 #include <sys/types.h>
+#include "pad_hooks.h"
 #include <vector>
 
 #include "mounts.h"
@@ -184,3 +185,13 @@ void stop_fps();
 bool headset_loaded(pid_t pid);
 bool headset_open(pid_t pid);
 void *headset_thread(void *);
+// Pad hooks for in-game menu
+bool pad_hooks_init();
+void pad_hooks_shutdown();
+bool pad_menu_step(const PadData *pad_data, uint64_t timestamp_ms);
+PadMenuState pad_menu_get_state();
+bool pad_menu_is_open();
+void pad_menu_set_hotkey(uint32_t buttons, uint32_t hold_ms, PadHotkeyPreset preset);
+void pad_menu_get_config(PadMenuConfig *config);
+void pad_menu_set_enabled(bool enabled);
+void pad_hooks_on_game_change(pid_t new_pid);
