@@ -313,9 +313,15 @@ Reply setting(Request &request) {
   const std::string &key = request.text(0);
   std::string fallback;
 
+  hen_log(INFO, "[IPC] SET_SETTING key='%s'", key.c_str());
+
   if (key.empty() || key.size() > setting_key_limit ||
-      !config_default(key, fallback))
+      !config_default(key, fallback)) {
+    hen_log(WARN, "[IPC] SET_SETTING key='%s' not in config template, fallback='%s'", key.c_str(), fallback.c_str());
     return {IPC_NOT_IMPLEMENTED, "Setting is not available on " PLATFORM_NAME};
+  }
+
+  hen_log(INFO, "[IPC] SET_SETTING key='%s' fallback='%s'", key.c_str(), fallback.c_str());
 
   if (key == "fan.stock")
     return fail("The original fan target is read-only");
@@ -339,6 +345,7 @@ Reply setting(Request &request) {
                  : fail(error);
     }
 
+    hen_log(INFO, "[IPC] SET_SETTING saving integer key='%s' value=%d", key.c_str(), wanted);
     if (!set_config_int(key, wanted))
       return fail("Cannot save config.ini");
 
@@ -373,10 +380,13 @@ Reply setting(Request &request) {
                                                      : fail(message);
   }
 
+  hen_log(INFO, "[IPC] SET_SETTING saving boolean key='%s' value=%d", key.c_str(), wanted);
   bool saved = false;
 
   if (!set_config_bool(key, wanted, saved))
     return fail("Cannot save config.ini");
+
+  hen_log(INFO, "[IPC] SET_SETTING saved key='%s' saved=%d", key.c_str(), saved);
 
   if (key == "mounts.external") {
     std::string message;

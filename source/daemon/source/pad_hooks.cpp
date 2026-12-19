@@ -52,10 +52,12 @@ along with this program; see the file COPYING. If not, see
 #include <unistd.h>
 #endif
 
-// Machine code for the hook function (x86-64)
+// Machine code for the hook function (x86-64, System V AMD64 ABI)
+// Arguments: RDI = port, RSI = PadData*
 // This hook function:
-// 1. Saves registers
-// 2. Calls the original function via trampoline
+// 1. Saves callee-saved registers (RBX, R12-R15)
+// 2. Saves data pointer (RSI) to R13
+// 3. Calls the original function via trampoline (RDI/RSI already correct)
 // 3. Checks pad data for hotkey combo
 // 4. If detected, writes 1 to shared memory flag
 // 5. Restores registers and returns
@@ -65,21 +67,19 @@ static const uint8_t g_hook_code[] = {
     0x41, 0x55,             // push r13
     0x41, 0x56,             // push r14
     0x41, 0x57,             // push r15
-    0x48, 0x8d, 0x1d, 0x00, 0xff, 0xff, 0xff,  // lea rbx, [rip - 0x100]
+    0x48, 0x8d, 0x1d, 0x00, 0xff, 0xff, 0xff,  // lea rbx, [rip - 0x100] (context)
     0x48, 0x8b, 0x23,       // mov r12, [rbx] (trampoline)
-    0x48, 0x8b, 0x7c, 0x24, 0x28,  // mov rdi, [rsp + 0x28] (port)
-    0x48, 0x8b, 0x74, 0x24, 0x30,  // mov rsi, [rsp + 0x30] (data)
-    0xff, 0xd4,             // call r12
+    0x49, 0x89, 0xf5,       // mov r13, rsi (save data pointer)
+    0xff, 0xd4,             // call r12 (trampoline, RDI=port, RSI=data preserved)
     0x85, 0xc0,             // test eax, eax
-    0x78, 0x19,             // js skip_check (jump 25 bytes)
-    0x48, 0x8b, 0x6b, 0x08, // mov r13, [rbx + 8] (shared_mem)
-    0x44, 0x8b, 0x73, 0x10, // mov r14d, [rbx + 0x10] (hotkey_buttons)
-    0x44, 0x8b, 0x3e,       // mov r15d, [rsi] (PadData.buttons at offset 0)
-    0x44, 0x89, 0xf8,       // mov eax, r15d
-    0x44, 0x21, 0xf8,       // and eax, r14d
-    0x44, 0x39, 0xf8,       // cmp eax, r14d
-    0x75, 0x03,             // jne skip_check (jump 3 bytes)
-    0xc6, 0x03, 0x01,       // mov byte [r13], 1
+    0x78, 0x19,             // js skip_check (jump 25 bytes) - error returns negative
+    0x4c, 0x8b, 0x73, 0x08, // mov r14, [rbx + 8] (shared_mem)
+    0x44, 0x8b, 0x7b, 0x10, // mov r15d, [rbx + 0x10] (hotkey_buttons)
+    0x45, 0x8b, 0x45, 0x00, // mov r12d, [r13] (PadData.buttons at offset 0)
+    0x44, 0x21, 0xf8,       // and eax, r15d
+    0x44, 0x39, 0xf8,       // cmp eax, r15d
+    0x75, 0x05,             // jne skip_check (jump 5 bytes)
+    0x41, 0xc6, 0x04, 0x24, 0x01, // mov byte [r14], 1 (set flag)
     // skip_check:
     0x41, 0x5f,             // pop r15
     0x41, 0x5e,             // pop r14
