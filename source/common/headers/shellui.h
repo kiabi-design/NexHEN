@@ -233,6 +233,7 @@ static_assert(sizeof(shellui_numbers) / sizeof(shellui_numbers[0]) ==
 #define SHELLUI_LOGS_READ_MAGIC 0x4e585352u
 #define SHELLUI_FPS_MAGIC 0x4e585346u
 #define SHELLUI_SET_MAGIC 0x4e585345u
+#define SHELLUI_OPEN_INGAME_MENU_MAGIC 0x4e58534fu
 #define SHELLUI_SET_OPTIONS 1u
 #define SHELLUI_SET_COLORS 2u
 #define SHELLUI_SET_FAN 3u
