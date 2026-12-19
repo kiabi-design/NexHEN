@@ -185,7 +185,7 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
       return;
     if (id == "id_config_ingame_menu_preset") {
       std::string value = get_property_value(element, "Value");
-      if (!value.empty() && value.size() <= 1 && value[0] >= '0 && value[0] <= '4)
+      if (!value.empty() && value.size() <= 1 && value[0] >= '0' && value[0] <= '4')
         ipc_send(SET_SETTING, {"menu.preset", (int32_t)(value[0] - '0')});
       return;
     if (id == "id_config_ingame_menu_hold_ms") {

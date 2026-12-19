@@ -298,7 +298,7 @@ static int hook_pad_read_state_ext(int port, PadData *data, int count) {
 }
 
 // Public API
-bool pad_hooks_init(PadMenuStateCallback callback, void *user_data) {
+bool pad_hooks_init(PadMenuStateCallback callback = nullptr, void *user_data = nullptr) {
     std::lock_guard<std::mutex> lock(g_mutex);
     
     g_callback = callback;
