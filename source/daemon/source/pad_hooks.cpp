@@ -212,16 +212,7 @@ static void find_pad_module() {
     if (!g_pad_module) {
         g_pad_module = dlopen("libScePad.prx", RTLD_LAZY | RTLD_LOCAL);
     }
-    if (!g_pad_module) {
-        // Try to find it in the link map
-        struct link_map *map = nullptr;
-        for (map = _r_debug.r_map; map; map = map->l_next) {
-            if (map->l_name && (strstr(map->l_name, "libScePad") || strstr(map->l_name, "pad"))) {
-                g_pad_module = map->l_addr;
-                break;
-            }
-        }
-    }
+    // Note: link_map fallback removed as _r_debug may not be available in PS4 SDK
 }
 
 static void patch_got_entry(const char *symbol, void *replacement, void **orig_out) {

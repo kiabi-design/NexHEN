@@ -520,7 +520,6 @@ bool ingame_menu_handle_pad(uint32_t buttons, uint32_t prev_buttons) {
     g_last_input_time = now;
 
     uint32_t pressed = buttons & ~prev_buttons;
-    uint32_t released = prev_buttons & ~buttons;
 
     // Close menu: Circle or Options
     if (pressed & (SCE_PAD_BUTTON_CIRCLE | SCE_PAD_BUTTON_START)) {
