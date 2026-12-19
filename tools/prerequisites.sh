@@ -407,10 +407,11 @@ make_service() (
     # Upstream Makefiles sometimes move or rename their output, so try the
     # expected goal first, then the bare file name, then the default target.
     built=""
+    : > "$temp_dir/make.log"
     for candidate in "$goal" "$(basename "$goal")" ""; do
         if [ -z "$built" ]; then
             if env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL "${make_env[@]}" \
-                make -C "$temp_dir/source" -f "$makefile" -j"$(nproc)" "${make_args[@]}" ${candidate:+"$candidate"} > "$temp_dir/make.log" 2>&1; then
+                make -C "$temp_dir/source" -f "$makefile" -j"$(nproc)" "${make_args[@]}" ${candidate:+"$candidate"} >> "$temp_dir/make.log" 2>&1; then
                 if [ -f "$temp_dir/source/$goal" ]; then
                     built="$temp_dir/source/$goal"
                 elif [ -f "$temp_dir/source/$(basename "$goal")" ]; then
@@ -427,7 +428,7 @@ make_service() (
 
     if [ -z "$built" ]; then
         log_error "make failed while building $name"
-        tail -n 20 "$temp_dir/make.log" | sed 's/^/    /'
+        tail -n 30 "$temp_dir/make.log" | sed 's/^/    /'
         exit 1
     fi
 
@@ -479,48 +480,96 @@ build_services() {
         build_service gdbsrv "$GDBSRV_REPO" "Makefile.$console" "build/$console/gdbsrv-$console.elf"
 }
 
+elfldr_make() {
+    # elfldr_make <dir> <console> <ptrace_dir> [target]
+    local dir="$1" console="$2" ptrace="$3" target="${4-}" log
+
+    log="$(mktemp)" || return 1
+
+    if make -C "$dir" -j"$(nproc)" "PLATFORM=$console" "PTRACE_DIR=$ptrace" ${target:+"$target"} > "$log" 2>&1; then
+        rm -f -- "$log"
+        return 0
+    fi
+
+    tail -n 20 "$log" | sed 's/^/    /'
+    rm -f -- "$log"
+    return 1
+}
+
+elfldr_find() {
+    # elfldr_find <dir> <relative path>: prints the artifact wherever it ended up
+    local dir="$1" rel="$2"
+
+    if [ -f "$dir/$rel" ]; then
+        printf '%s' "$dir/$rel"
+        return 0
+    fi
+
+    find "$dir" -type f -name "$(basename "$rel")" -not -path '*/.git/*' -not -path '*/deps/*' 2> /dev/null | head -n 1 | grep .
+}
+
 build_elfldr() {
-    local console="$1" elfldr_dir ptrace_dir make_log entry artifact destination found
+    local console="$1" elfldr_dir ptrace_dir entry rel name artifact destination first
     shift
 
     elfldr_dir="$(cd "${ELFLDR_DIR:-$DEPS/elfldr}" && pwd)" || return 1
     ptrace_dir="$(cd "${PTRACE_DIR:-$DEPS/lib-ptrace}" && pwd)" || return 1
-    make_log="$(mktemp)" || return 1
+    first="${1#*:}"
 
     if (( FORCE )) && [ -z "${ELFLDR_DIR-}" ]; then
         rm -rf -- "$elfldr_dir/build/$console"
     fi
 
-    if ! make -C "$elfldr_dir" -j"$(nproc)" "PLATFORM=$console" "PTRACE_DIR=$ptrace_dir" all > "$make_log" 2>&1; then
-        tail -n 20 "$make_log" | sed 's/^/    /'
-        rm -f -- "$make_log"
-        keep_existing "$ASSET_DIR/${1#*:}" "make failed while building the $console ELF loader"
+    if ! elfldr_make "$elfldr_dir" "$console" "$ptrace_dir" all && ! elfldr_make "$elfldr_dir" "$console" "$ptrace_dir"; then
+        keep_existing "$ASSET_DIR/$first" "make failed while building the $console ELF loader"
         return
     fi
 
-    rm -f -- "$make_log"
-
     for entry in "$@"; do
-        artifact="$elfldr_dir/${entry%%:*}"
-        destination="$ASSET_DIR/${entry#*:}"
+        rel="${entry%%:*}"
+        name="${entry#*:}"
+        destination="$ASSET_DIR/$name"
 
-        if [ ! -f "$artifact" ]; then
-            # Stale or relocated build output: look for the file elsewhere,
-            # and if it is nowhere to be found, rebuild from a clean tree.
-            found="$(find "$elfldr_dir" -type f -name "$(basename "${entry%%:*}")" -not -path '*/.git/*' 2> /dev/null | head -n 1)"
+        # 1. Where it should be, or anywhere else in the tree.
+        artifact="$(elfldr_find "$elfldr_dir" "$rel")"
 
-            if [ -z "$found" ]; then
-                log_info "$(basename "${entry%%:*}") missing, rebuilding elfldr from scratch..."
-                rm -rf -- "$elfldr_dir/build"
-                make -C "$elfldr_dir" -j"$(nproc)" "PLATFORM=$console" "PTRACE_DIR=$ptrace_dir" all > /dev/null 2>&1
-                found="$(find "$elfldr_dir" -type f -name "$(basename "${entry%%:*}")" -not -path '*/.git/*' 2> /dev/null | head -n 1)"
+        # 2. Ask make for this exact file.
+        if [ -z "$artifact" ]; then
+            log_warn "$rel was not produced by 'make all', building it directly..."
+            elfldr_make "$elfldr_dir" "$console" "$ptrace_dir" "$rel" > /dev/null 2>&1 ||
+                elfldr_make "$elfldr_dir" "$console" "$ptrace_dir" "$(basename "$rel")" > /dev/null 2>&1
+            artifact="$(elfldr_find "$elfldr_dir" "$rel")"
+        fi
+
+        # 3. Rebuild from a clean tree.
+        if [ -z "$artifact" ] && [ -z "${ELFLDR_DIR-}" ]; then
+            log_warn "$name is still missing, rebuilding elfldr from scratch..."
+            rm -rf -- "$elfldr_dir/build"
+            elfldr_make "$elfldr_dir" "$console" "$ptrace_dir" all > /dev/null 2>&1
+            artifact="$(elfldr_find "$elfldr_dir" "$rel")"
+        fi
+
+        # 4. Use the existing copy, or the upstream release as a last resort.
+        if [ -z "$artifact" ]; then
+            if [ -s "$destination" ]; then
+                log_warn "Could not build $name; keeping the existing $destination"
+                continue
             fi
 
-            [ -n "$found" ] && artifact="$found"
+            log_warn "Could not build $name; trying the latest elfldr release..."
+            log_warn "Files elfldr did produce:"
+            find "$elfldr_dir/build" -type f 2> /dev/null | head -n 20 | sed 's/^/    /'
+
+            if FORCE=0 fetch_release "$(r="${ELFLDR_REPO#"$DEPS_HOST"/}"; printf %s "${r%.git}")" "/${name//./\\.}\$" "$destination" && [ -s "$destination" ]; then
+                continue
+            fi
+
+            log_error "Could not produce $name"
+            return 1
         fi
 
         if [ -f "$destination" ] && cmp -s "$artifact" "$destination"; then
-            log_info "${entry#*:} is up to date"
+            log_info "$name is up to date"
         elif install_asset "$artifact" "$destination"; then
             log_success "Installed $destination"
         else
