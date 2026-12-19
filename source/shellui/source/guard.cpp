@@ -259,6 +259,11 @@ void *shellui_worker(void *argument) {
 
           return 0;
         }
+      } else if (command == SHELLUI_OPEN_INGAME_MENU_MAGIC) {
+        // Open the in-game menu
+        extern void ingame_menu_open(void);
+        ingame_menu_open();
+        hen_log(INFO, "[ShellUI] In-game menu opened via daemon command");
       }
     }
 
