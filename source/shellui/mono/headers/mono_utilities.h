@@ -69,6 +69,7 @@ MonoObject *new_mono_xml_from_string(std::string xml_doc);
 MonoObject *handle_target(uint32_t handle);
 void release_handle(uint32_t *handle);
 void remove_widget(uint32_t *handle);
+uint32_t keep(MonoObject *object);
 
 class MonoRoot {
   uint32_t handle_;

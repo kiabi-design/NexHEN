@@ -40,9 +40,6 @@ along with this program; see the file COPYING. If not, see
 #include <chrono>
 #include <tinyxml2.h>
 
-// Keep function from overlay.cpp
-extern uint32_t keep(MonoObject *object);
-
 namespace {
 
 // PUI classes
