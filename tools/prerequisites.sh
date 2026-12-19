@@ -480,7 +480,7 @@ build_services() {
 }
 
 build_elfldr() {
-    local console="$1" elfldr_dir ptrace_dir make_log entry artifact destination
+    local console="$1" elfldr_dir ptrace_dir make_log entry artifact destination found
     shift
 
     elfldr_dir="$(cd "${ELFLDR_DIR:-$DEPS/elfldr}" && pwd)" || return 1
@@ -503,6 +503,21 @@ build_elfldr() {
     for entry in "$@"; do
         artifact="$elfldr_dir/${entry%%:*}"
         destination="$ASSET_DIR/${entry#*:}"
+
+        if [ ! -f "$artifact" ]; then
+            # Stale or relocated build output: look for the file elsewhere,
+            # and if it is nowhere to be found, rebuild from a clean tree.
+            found="$(find "$elfldr_dir" -type f -name "$(basename "${entry%%:*}")" -not -path '*/.git/*' 2> /dev/null | head -n 1)"
+
+            if [ -z "$found" ]; then
+                log_info "$(basename "${entry%%:*}") missing, rebuilding elfldr from scratch..."
+                rm -rf -- "$elfldr_dir/build"
+                make -C "$elfldr_dir" -j"$(nproc)" "PLATFORM=$console" "PTRACE_DIR=$ptrace_dir" all > /dev/null 2>&1
+                found="$(find "$elfldr_dir" -type f -name "$(basename "${entry%%:*}")" -not -path '*/.git/*' 2> /dev/null | head -n 1)"
+            fi
+
+            [ -n "$found" ] && artifact="$found"
+        fi
 
         if [ -f "$destination" ] && cmp -s "$artifact" "$destination"; then
             log_info "${entry#*:} is up to date"
