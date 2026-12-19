@@ -88,7 +88,6 @@ namespace {
     // Poll thread for games that don't call pad imports
     std::thread g_poll_thread;
     std::atomic<bool> g_poll_running{false};
-    PadData g_last_pad_data{};
     uint64_t g_last_poll_time = 0;
     
     // GOT patching

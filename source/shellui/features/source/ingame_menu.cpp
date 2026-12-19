@@ -48,7 +48,6 @@ namespace {
 // PUI classes
 MonoClass* panel_class() { return pui_class(pui_ui2, "Panel"); }
 MonoClass* label_class() { return pui_class(pui_ui2, "Label"); }
-MonoClass* button_class() { return pui_class(pui_ui2, "Button"); }
 MonoClass* toggle_class() { return pui_class(pui_ui2, "ToggleSwitch"); }
 MonoClass* widget_class() { return pui_class(pui_ui2, "Widget"); }
 
@@ -96,24 +95,10 @@ uint64_t get_time_ms() {
     return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-void set_text(uint32_t handle, const char* text) {
-    MonoObject* label = handle_target(handle);
-    if (label) {
-        Set_Property(label_class(), label, "Text", mono_string_new(Root_Domain, text));
-    }
-}
-
 void set_visible(uint32_t handle, bool visible) {
     MonoObject* widget = handle_target(handle);
     if (widget) {
         Set_Property(widget_class(), widget, "Visible", visible);
-    }
-}
-
-void set_enabled(uint32_t handle, bool enabled) {
-    MonoObject* widget = handle_target(handle);
-    if (widget) {
-        Set_Property(widget_class(), widget, "Enabled", enabled);
     }
 }
 
