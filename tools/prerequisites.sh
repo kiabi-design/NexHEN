@@ -66,7 +66,7 @@ MINHOOK_REV="8af6b4acae5a9388fd742b56fa79ece89d96f823"
 TINYAES_REPO="https://github.com/kokke/tiny-AES-c.git"
 TINYAES_REV="23856752fbd139da0b8ca6e471a13d5bcc99a08d"
 BINLDR_REPO="${BINLDR_REPO:-ps-payload-dev/binldr}"
-FTPSRV_REPO="${FTPSRV_REPO:-ps-payload-dev/ftpsrv}"
+FTPSRV_REPO="${FTPSRV_REPO:-ps5-payload-dev/ftpsrv}"
 KLOGSRV_REPO="${KLOGSRV_REPO:-ps-payload-dev/klogsrv}"
 GDBSRV_REPO="${GDBSRV_REPO:-ps-payload-dev/gdbsrv}"
 WEBSRV_REPO="${WEBSRV_REPO:-ps-payload-dev/websrv}"
@@ -451,7 +451,7 @@ build_service() {
 build_services() {
     local console="$1"
 
-    build_service ftpsrv "$FTPSRV_REPO" "Makefile.$console" "build/$console/ftpsrv-$console.elf" &&
+    build_service ftpsrv "$FTPSRV_REPO" "Makefile.$console" "ftpsrv-$console.elf" &&
         build_service klogsrv "$KLOGSRV_REPO" "Makefile.$console" "build/$console/klogsrv-$console.elf" &&
         build_service websrv "$WEBSRV_REPO" "Makefile.$console" "build/$console/websrv-$console.elf" "" env &&
         build_service shsrv "$SHSRV_REPO" "Makefile.$console" "build/$console/shsrv-$console.elf" "${SHSRV_LOCAL_DIR-}" env &&
