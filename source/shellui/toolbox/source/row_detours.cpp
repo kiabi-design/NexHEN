@@ -129,7 +129,7 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
         open_debug_settings();
 
       return;
-
+    }
     if (id == "id_remote_play") {
       MonoRoot manager(
           app_singleton("Sce.Vsh.ShellUI.Settings.Core", "UIManager"));
@@ -141,20 +141,19 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
       show_remote_play(scene.get(), element);
 
       return;
-
+    }
     if (queue_package_action(id)) {
       refresh_soon();
       return;
-
+    }
     if (queue_toolbox_action(id)) {
       if (id == "id_clear_pkg_queue")
         refresh_soon();
 
       return;
-
+    }
     if (queue_cheat_action(id, get_property_value(element, "Value")))
       return;
-
     if (queue_payload_action(id, get_property_value(element, "Value")))
       return;
 
@@ -163,7 +162,7 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
         refresh_soon();
 
       return;
-
+    }
     if (uint64_t bit = setting_bit(id)) {
       std::string value = get_property_value(element, "Value");
 
@@ -171,7 +170,7 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
         queue_setting(bit, value == "1");
 
       return;
-
+    }
     // In-Game Menu settings
     if (id == "id_config_ingame_menu_enable") {
       std::string value = get_property_value(element, "Value");
@@ -266,6 +265,7 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
       set_property_value(element, "Value", mono_string_new(Root_Domain, std::to_string(hold_ms).c_str()));
     } else if (is_toolbox_placeholder(id)) {
       Set_Property(mono_object_get_class(element), element, "Enabled", false);
+    }
   }
   original<void (*)(MonoObject *, MonoObject *, MonoObject *)>(
       settings_create_hook)(instance, element, event);
@@ -329,6 +329,9 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
         release_handle(slot);
         *slot = mono_gchandle_new(element, 0);
       }
+    }
+    }
+    }
   }
 }
 
