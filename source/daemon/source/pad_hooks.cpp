@@ -26,30 +26,85 @@ along with this program; see the file COPYING. If not, see
 #include "sdk_defs.h"
 #include "system.h"
 #include "system_includes.h"
+#include "shellui.h"
 
 #include <atomic>
 #include <mutex>
 #include <thread>
 #include <chrono>
+#include <cstring>
 
 #ifdef __ORBIS__
 #include <ps4/nid.h>
 #include <ps4/kernel.h>
 #include <dlfcn.h>
-#include <link.h>
+#include <sys/mman.h>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 #ifdef __PROSPERO__
 #include <ps5/nid.h>
 #include <ps5/kernel.h>
 #include <dlfcn.h>
-#include <link.h>
+#include <sys/mman.h>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
+
+// Machine code for the hook function (x86-64)
+// This hook function:
+// 1. Saves registers
+// 2. Calls the original function via trampoline
+// 3. Checks pad data for hotkey combo
+// 4. If detected, writes 1 to shared memory flag
+// 5. Restores registers and returns
+static const uint8_t g_hook_code[] = {
+    0x53,                   // push rbx
+    0x41, 0x54,             // push r12
+    0x41, 0x55,             // push r13
+    0x41, 0x56,             // push r14
+    0x41, 0x57,             // push r15
+    0x48, 0x8d, 0x1d, 0x00, 0xff, 0xff, 0xff,  // lea rbx, [rip - 0x100]
+    0x48, 0x8b, 0x23,       // mov r12, [rbx] (trampoline)
+    0x48, 0x8b, 0x7c, 0x24, 0x28,  // mov rdi, [rsp + 0x28] (port)
+    0x48, 0x8b, 0x74, 0x24, 0x30,  // mov rsi, [rsp + 0x30] (data)
+    0xff, 0xd4,             // call r12
+    0x85, 0xc0,             // test eax, eax
+    0x78, 0x19,             // js skip_check (jump 25 bytes)
+    0x48, 0x8b, 0x6b, 0x08, // mov r13, [rbx + 8] (shared_mem)
+    0x44, 0x8b, 0x73, 0x10, // mov r14d, [rbx + 0x10] (hotkey_buttons)
+    0x44, 0x8b, 0x3e,       // mov r15d, [rsi] (PadData.buttons at offset 0)
+    0x44, 0x89, 0xf8,       // mov eax, r15d
+    0x44, 0x21, 0xf8,       // and eax, r14d
+    0x44, 0x39, 0xf8,       // cmp eax, r14d
+    0x75, 0x03,             // jne skip_check (jump 3 bytes)
+    0xc6, 0x03, 0x01,       // mov byte [r13], 1
+    // skip_check:
+    0x41, 0x5f,             // pop r15
+    0x41, 0x5e,             // pop r14
+    0x41, 0x5d,             // pop r13
+    0x41, 0x5c,             // pop r12
+    0x5b,                   // pop rbx
+    0xc3                    // ret
+};
+
+static_assert(sizeof(g_hook_code) <= 0x100, "Hook code too large for context offset");
+
+// Context layout in the game process memory
+struct HookContext {
+    uintptr_t trampoline;      // offset 0 - set by detour_function
+    uintptr_t shared_mem;      // offset 8 - address of flag in game process
+    uint32_t hotkey_buttons;   // offset 16
+    uint32_t hold_ms;          // offset 20
+    uint8_t  padding[0x100 - 24];  // pad to 0x100
+    uint8_t  hook_code[sizeof(g_hook_code)];  // hook function at offset 0x100
+};
 
 // Internal state
 namespace {
     std::mutex g_mutex;
-    
+
     // Configuration
     PadMenuConfig g_config = {
         .hotkey_buttons = SCE_PAD_BUTTON_L3 | SCE_PAD_BUTTON_R3,
@@ -58,45 +113,28 @@ namespace {
         .swallow_input = true,
         .preset = PAD_HOTKEY_L3_R3_HOLD
     };
-    
+
     // Runtime state
     PadMenuState g_state = PAD_MENU_INERT;
     uint64_t g_hold_start = 0;
     bool g_hotkey_was_pressed = false;
     bool g_waiting_for_release = false;
-    
+
     // Callback
     PadMenuStateCallback g_callback = nullptr;
     void *g_user_data = nullptr;
-    
+
     // Hooking
     pid_t g_target_pid = -1;
     bool g_hooks_installed = false;
-    void *g_pad_module = nullptr;
-    
-    // Original function pointers
-    using PadReadFunc = int (*)(int port, PadData *data);
-    using PadReadStateFunc = int (*)(int port, PadData *data);
-    using PadReadExtFunc = int (*)(int port, PadData *data, int count);
-    using PadReadStateExtFunc = int (*)(int port, PadData *data, int count);
-    
-    PadReadFunc g_orig_pad_read = nullptr;
-    PadReadStateFunc g_orig_pad_read_state = nullptr;
-    PadReadExtFunc g_orig_pad_read_ext = nullptr;
-    PadReadStateExtFunc g_orig_pad_read_state_ext = nullptr;
-    
-    // Poll thread for games that don't call pad imports
+
+    // Allocated memory in game process
+    uintptr_t g_hook_context_addr = 0;  // Address of HookContext in game process
+    uintptr_t g_flag_addr = 0;          // Address of flag byte in game process
+
+    // Poll thread
     std::thread g_poll_thread;
     std::atomic<bool> g_poll_running{false};
-    uint64_t g_last_poll_time = 0;
-    
-    // GOT patching
-    struct GotEntry {
-        uintptr_t *addr;
-        void *orig;
-    };
-    GotEntry g_got_entries[4];
-    int g_got_count = 0;
 }
 
 // Forward declarations
@@ -106,17 +144,13 @@ static bool is_hotkey_pressed(uint32_t buttons);
 static void install_hooks();
 static void uninstall_hooks();
 static void poll_thread_func();
-static int hook_pad_read(int port, PadData *data);
-static int hook_pad_read_state(int port, PadData *data);
-static int hook_pad_read_ext(int port, PadData *data, int count);
-static int hook_pad_read_state_ext(int port, PadData *data, int count);
-static void patch_got_entry(const char *symbol, void *replacement, void **orig_out);
-static void unpatch_got_entries();
-static void find_pad_module();
+static bool allocate_game_memory(pid_t pid, uintptr_t *ctx_addr, uintptr_t *flag_addr);
+static void free_game_memory(pid_t pid);
+static uintptr_t find_pad_function(pid_t pid, const char *name);
 
 static void pad_menu_state_changed(PadMenuState new_state) {
     if (g_state != new_state) {
-        hen_log(INFO, "[PadHooks] Menu state: %s -> %s", 
+        hen_log(INFO, "[PadHooks] Menu state: %s -> %s",
                 pad_hooks::menu_state_name(g_state),
                 pad_hooks::menu_state_name(new_state));
         g_state = new_state;
@@ -136,184 +170,232 @@ static bool is_hotkey_pressed(uint32_t buttons) {
     return (buttons & g_config.hotkey_buttons) == g_config.hotkey_buttons;
 }
 
+static uintptr_t find_pad_function(pid_t pid, const char *name) {
+    // Find libScePad.sprx in the game process
+    unsigned handle = 0;
+    dynlib_obj_t module;
+
+    if (kernel_dynlib_handle(pid, "libScePad.sprx", &handle)) {
+        hen_log(DEBUG, "[PadHooks] libScePad.sprx not found in PID %d", (int)pid);
+        return 0;
+    }
+
+    if (kernel_dynlib_obj(pid, handle, &module)) {
+        hen_log(DEBUG, "[PadHooks] Failed to get libScePad module info in PID %d", (int)pid);
+        return 0;
+    }
+
+    uintptr_t addr = kernel_dynlib_dlsym(pid, handle, name);
+    if (!addr) {
+        hen_log(DEBUG, "[PadHooks] %s not found in libScePad (PID %d)", name, (int)pid);
+    } else {
+        hen_log(INFO, "[PadHooks] Found %s at 0x%lx in PID %d", name, (unsigned long)addr, (int)pid);
+    }
+
+    return addr;
+}
+
+static bool allocate_game_memory(pid_t pid, uintptr_t *ctx_addr, uintptr_t *flag_addr) {
+    // Allocate memory for HookContext (with executable permissions for hook code)
+    const size_t ctx_size = sizeof(HookContext);
+    intptr_t ctx_mem = pt_mmap(pid, 0, ctx_size, PROT_READ | PROT_WRITE | PROT_EXEC,
+                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+
+    if (ctx_mem == -1) {
+        hen_log(ERROR, "[PadHooks] Failed to allocate hook context in PID %d: errno=%d", (int)pid, errno);
+        return false;
+    }
+
+    // Allocate memory for flag byte
+    intptr_t flag_mem = pt_mmap(pid, 0, PAGE_SIZE, PROT_READ | PROT_WRITE,
+                                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+
+    if (flag_mem == -1) {
+        hen_log(ERROR, "[PadHooks] Failed to allocate flag memory in PID %d: errno=%d", (int)pid, errno);
+        pt_munmap(pid, ctx_mem, ctx_size);
+        return false;
+    }
+
+    *ctx_addr = (uintptr_t)ctx_mem;
+    *flag_addr = (uintptr_t)flag_mem;
+
+    hen_log(INFO, "[PadHooks] Allocated hook context at 0x%lx, flag at 0x%lx in PID %d",
+            (unsigned long)ctx_mem, (unsigned long)flag_mem, (int)pid);
+
+    return true;
+}
+
+static void free_game_memory(pid_t pid) {
+    if (g_hook_context_addr) {
+        pt_munmap(pid, g_hook_context_addr, sizeof(HookContext));
+        g_hook_context_addr = 0;
+    }
+    if (g_flag_addr) {
+        pt_munmap(pid, g_flag_addr, PAGE_SIZE);
+        g_flag_addr = 0;
+    }
+}
+
 static void install_hooks() {
     std::lock_guard<std::mutex> lock(g_mutex);
-    
-    if (g_hooks_installed) return;
-    
-    find_pad_module();
-    
-    if (!g_pad_module) {
-        hen_log(WARN, "[PadHooks] Could not find libScePad module");
+
+    if (g_hooks_installed || g_target_pid <= 0) return;
+
+    pid_t pid = g_target_pid;
+
+    // Allocate memory in game process
+    if (!allocate_game_memory(pid, &g_hook_context_addr, &g_flag_addr)) {
         return;
     }
-    
-    // Get original function addresses
-    g_orig_pad_read = (PadReadFunc)dlsym(g_pad_module, "scePadRead");
-    g_orig_pad_read_state = (PadReadStateFunc)dlsym(g_pad_module, "scePadReadState");
-    g_orig_pad_read_ext = (PadReadExtFunc)dlsym(g_pad_module, "scePadReadExt");
-    g_orig_pad_read_state_ext = (PadReadStateExtFunc)dlsym(g_pad_module, "scePadReadStateExt");
-    
-    hen_log(INFO, "[PadHooks] Original functions: read=%p, read_state=%p, read_ext=%p, read_state_ext=%p",
-            g_orig_pad_read, g_orig_pad_read_state, g_orig_pad_read_ext, g_orig_pad_read_state_ext);
-    
-    // Patch GOT entries
-    patch_got_entry("scePadRead", (void*)hook_pad_read, (void**)&g_got_entries[g_got_count].orig);
-    g_got_entries[g_got_count].addr = (uintptr_t*)dlsym(g_pad_module, "scePadRead");
-    g_got_count++;
-    
-    patch_got_entry("scePadReadState", (void*)hook_pad_read_state, (void**)&g_got_entries[g_got_count].orig);
-    g_got_entries[g_got_count].addr = (uintptr_t*)dlsym(g_pad_module, "scePadReadState");
-    g_got_count++;
-    
-    patch_got_entry("scePadReadExt", (void*)hook_pad_read_ext, (void**)&g_got_entries[g_got_count].orig);
-    g_got_entries[g_got_count].addr = (uintptr_t*)dlsym(g_pad_module, "scePadReadExt");
-    g_got_count++;
-    
-    patch_got_entry("scePadReadStateExt", (void*)hook_pad_read_state_ext, (void**)&g_got_entries[g_got_count].orig);
-    g_got_entries[g_got_count].addr = (uintptr_t*)dlsym(g_pad_module, "scePadReadStateExt");
-    g_got_count++;
-    
-    // Start poll thread as fallback
-    g_poll_running = true;
-    g_poll_thread = std::thread(poll_thread_func);
-    
+
+    // Find scePadReadState in game process
+    uintptr_t pad_read_state_addr = find_pad_function(pid, "scePadReadState");
+    if (!pad_read_state_addr) {
+        hen_log(WARN, "[PadHooks] Could not find scePadReadState in game process");
+        free_game_memory(pid);
+        return;
+    }
+
+    // Prepare hook context
+    HookContext ctx = {};
+    ctx.shared_mem = g_flag_addr;
+    ctx.hotkey_buttons = g_config.hotkey_buttons;
+    ctx.hold_ms = g_config.hold_ms;
+    memcpy(ctx.hook_code, g_hook_code, sizeof(g_hook_code));
+
+    // Write hook context to game process
+    if (pt_copyin(pid, &ctx, g_hook_context_addr, sizeof(HookContext))) {
+        hen_log(ERROR, "[PadHooks] Failed to write hook context to PID %d: errno=%d", (int)pid, errno);
+        free_game_memory(pid);
+        return;
+    }
+
+    // Hook function address is at context + 0x100
+    uintptr_t hook_func_addr = g_hook_context_addr + 0x100;
+
+    // Set up detour hook
+    struct detour_hook hook = {};
+    hook.original.address = pad_read_state_addr;
+    hook.original.hook_len = MIN_HOOK_LENGTH;
+    hook.destination = hook_func_addr;
+
+    // Install hook using detour_function
+    if (!detour_function(pid, &hook)) {
+        hen_log(ERROR, "[PadHooks] detour_function failed for PID %d: errno=%d", (int)pid, errno);
+        free_game_memory(pid);
+        return;
+    }
+
+    // Commit the detour
+    if (commit_detour(pid, &hook)) {
+        hen_log(ERROR, "[PadHooks] commit_detour failed for PID %d: errno=%d", (int)pid, errno);
+        restore_detour(pid, &hook);
+        release_detour(pid, &hook);
+        free_game_memory(pid);
+        return;
+    }
+
+    // Update trampoline address in hook context (set by detour_function)
+    if (pt_copyin(pid, &hook.trampoline, g_hook_context_addr, sizeof(uintptr_t))) {
+        hen_log(WARN, "[PadHooks] Failed to update trampoline in hook context: errno=%d", errno);
+    }
+
     g_hooks_installed = true;
-    hen_log(PASS, "[PadHooks] Hooks installed successfully");
+    hen_log(PASS, "[PadHooks] Hooks installed successfully in PID %d (hook at 0x%lx, trampoline at 0x%lx)",
+            (int)pid, (unsigned long)hook_func_addr, (unsigned long)hook.trampoline);
 }
 
 static void uninstall_hooks() {
     std::lock_guard<std::mutex> lock(g_mutex);
-    
-    if (!g_hooks_installed) return;
-    
-    g_poll_running = false;
-    if (g_poll_thread.joinable()) {
-        g_poll_thread.join();
-    }
-    
-    unpatch_got_entries();
-    
-    g_orig_pad_read = nullptr;
-    g_orig_pad_read_state = nullptr;
-    g_orig_pad_read_ext = nullptr;
-    g_orig_pad_read_state_ext = nullptr;
-    g_pad_module = nullptr;
-    g_hooks_installed = false;
-    
-    hen_log(INFO, "[PadHooks] Hooks uninstalled");
-}
 
-static void find_pad_module() {
-    // The pad module is typically loaded in the game process
-    // We'll use dlopen to get a handle to it
-    g_pad_module = dlopen("libScePad.sprx", RTLD_LAZY | RTLD_LOCAL);
-    if (!g_pad_module) {
-        g_pad_module = dlopen("libScePad.prx", RTLD_LAZY | RTLD_LOCAL);
-    }
-    // Note: link_map fallback removed as _r_debug may not be available in PS4 SDK
-}
+    if (!g_hooks_installed || g_target_pid <= 0) return;
 
-static void patch_got_entry(const char *symbol, void *replacement, void **orig_out) {
-    // GOT patching - find the GOT entry for the symbol and replace it
-    // This is a simplified version; real implementation would parse ELF
-    
-    // For now, we'll use a simple approach: try to find the function in the current process
-    // and patch its GOT entry
-    void *func = dlsym(RTLD_DEFAULT, symbol);
-    if (func) {
-        // We can't easily patch GOT from here without parsing ELF
-        // This is a placeholder - actual implementation would use the hooks.h API
-        hen_log(DEBUG, "[PadHooks] Found %s at %p", symbol, func);
-    }
-}
+    pid_t pid = g_target_pid;
 
-static void unpatch_got_entries() {
-    for (int i = 0; i < g_got_count; i++) {
-        if (g_got_entries[i].addr && g_got_entries[i].orig) {
-            // Restore original
-            // In real implementation, we'd write back the original pointer
+    // We need to restore the original function
+    // Find the function address again
+    uintptr_t pad_read_state_addr = find_pad_function(pid, "scePadReadState");
+    if (pad_read_state_addr) {
+        struct detour_hook hook = {};
+        hook.original.address = pad_read_state_addr;
+        hook.trampoline = 0;  // Will be read from context
+
+        // Read trampoline from context
+        uintptr_t trampoline = 0;
+        if (!pt_copyout(pid, g_hook_context_addr, &trampoline, sizeof(uintptr_t))) {
+            hook.trampoline = trampoline;
+
+            // Restore the original function
+            if (restore_detour(pid, &hook)) {
+                hen_log(WARN, "[PadHooks] restore_detour failed: errno=%d", errno);
+            }
+
+            // Release the detour resources
+            if (release_detour(pid, &hook)) {
+                hen_log(WARN, "[PadHooks] release_detour failed: errno=%d", errno);
+            }
         }
     }
-    g_got_count = 0;
+
+    free_game_memory(pid);
+    g_hooks_installed = false;
+    hen_log(INFO, "[PadHooks] Hooks uninstalled from PID %d", (int)pid);
 }
 
 static void poll_thread_func() {
-    hen_log(INFO, "[PadHooks] Poll thread started");
-    
+    hen_log(INFO, "[PadHooks] Poll thread started for PID %d", (int)g_target_pid);
+
     while (g_poll_running) {
-        uint64_t now = get_time_ms();
-        
-        // Only poll if no game is calling pad functions (no updates for ~100ms)
-        if (now - g_last_poll_time > 100) {
-            PadData data{};
-            // Try to read pad state directly
-            if (g_orig_pad_read_state) {
-                int result = g_orig_pad_read_state(0, &data);
-                if (result >= 0) {
-                    pad_menu_step(&data, now);
+        std::this_thread::sleep_for(std::chrono::milliseconds(16)); // ~60fps
+
+        if (g_target_pid <= 0 || !g_hooks_installed) {
+            continue;
+        }
+
+        // Poll the flag in game process memory
+        uint8_t flag = 0;
+        if (!pt_copyout(g_target_pid, g_flag_addr, &flag, sizeof(flag))) {
+            if (flag) {
+                // Hotkey detected in game process!
+                // Clear the flag
+                uint8_t zero = 0;
+                pt_copyin(g_target_pid, &zero, g_flag_addr, sizeof(zero));
+
+                // Trigger menu open via callback
+                pad_menu_state_changed(PAD_MENU_ACTIVE);
+
+                // Send command to ShellUI to open in-game menu
+                if (shellui_open_ingame_menu() == 0) {
+                    hen_log(INFO, "[PadHooks] Sent open in-game menu command to ShellUI");
+                } else {
+                    hen_log(WARN, "[PadHooks] Failed to send open in-game menu command to ShellUI");
                 }
+
+                hen_log(INFO, "[PadHooks] Hotkey detected in game process, opening menu");
             }
         }
-        
-        std::this_thread::sleep_for(std::chrono::milliseconds(16)); // ~60fps
     }
-    
+
     hen_log(INFO, "[PadHooks] Poll thread stopped");
-}
-
-// Hook implementations
-static int hook_pad_read(int port, PadData *data) {
-    int result = g_orig_pad_read ? g_orig_pad_read(port, data) : 0;
-    if (result >= 0 && data) {
-        pad_menu_step(data, get_time_ms());
-    }
-    return result;
-}
-
-static int hook_pad_read_state(int port, PadData *data) {
-    int result = g_orig_pad_read_state ? g_orig_pad_read_state(port, data) : 0;
-    if (result >= 0 && data) {
-        g_last_poll_time = get_time_ms();
-        pad_menu_step(data, g_last_poll_time);
-    }
-    return result;
-}
-
-static int hook_pad_read_ext(int port, PadData *data, int count) {
-    int result = g_orig_pad_read_ext ? g_orig_pad_read_ext(port, data, count) : 0;
-    if (result >= 0 && data) {
-        pad_menu_step(data, get_time_ms());
-    }
-    return result;
-}
-
-static int hook_pad_read_state_ext(int port, PadData *data, int count) {
-    int result = g_orig_pad_read_state_ext ? g_orig_pad_read_state_ext(port, data, count) : 0;
-    if (result >= 0 && data) {
-        g_last_poll_time = get_time_ms();
-        pad_menu_step(data, g_last_poll_time);
-    }
-    return result;
 }
 
 // Public API
 bool pad_hooks_init(PadMenuStateCallback callback, void *user_data) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    
+
     g_callback = callback;
     g_user_data = user_data;
-    
+
     // Load config
     config_map values = read_config();
     g_config.enabled = config_flag(values, "menu.enabled");
     g_config.hotkey_buttons = config_number(values, "menu.hotkey", SCE_PAD_BUTTON_L3 | SCE_PAD_BUTTON_R3);
     g_config.hold_ms = config_number(values, "menu.hold_ms", 3000);
     g_config.swallow_input = config_flag(values, "menu.swallow_input");
-    
+
     int preset_val = config_number(values, "menu.preset", PAD_HOTKEY_L3_R3_HOLD);
     g_config.preset = (PadHotkeyPreset)preset_val;
-    
+
     // Apply preset defaults if using preset
     switch (g_config.preset) {
         case PAD_HOTKEY_L3_R3_HOLD:
@@ -336,88 +418,81 @@ bool pad_hooks_init(PadMenuStateCallback callback, void *user_data) {
             // Use configured values
             break;
     }
-    
+
     hen_log(INFO, "[PadHooks] Initialized: enabled=%d, hotkey=0x%08x, hold_ms=%d, preset=%d",
             g_config.enabled, g_config.hotkey_buttons, g_config.hold_ms, g_config.preset);
-    
+
     if (g_config.enabled) {
-        install_hooks();
+        // Hooks will be installed when game starts (via pad_hooks_on_game_change)
+        g_poll_running = true;
+        g_poll_thread = std::thread(poll_thread_func);
     }
-    
+
     return true;
 }
 
 void pad_hooks_shutdown() {
+    g_poll_running = false;
+    if (g_poll_thread.joinable()) {
+        g_poll_thread.join();
+    }
     uninstall_hooks();
 }
 
 bool pad_menu_step(const PadData *pad_data, uint64_t timestamp_ms) {
+    // This is now only used by the shellui's pad detection (fallback)
+    // The main detection happens in the game process hook
     if (!g_config.enabled || !pad_data) {
         return false;
     }
-    
+
     std::lock_guard<std::mutex> lock(g_mutex);
-    
+
     uint32_t buttons = pad_data->buttons;
     bool hotkey_pressed = is_hotkey_pressed(buttons);
-    
+
     switch (g_state) {
         case PAD_MENU_INERT: {
             if (hotkey_pressed) {
                 if (!g_hotkey_was_pressed) {
-                    // First press
                     g_hold_start = timestamp_ms;
                     g_hotkey_was_pressed = true;
                 } else if (g_config.hold_ms > 0) {
-                    // Check hold time
                     if (timestamp_ms - g_hold_start >= g_config.hold_ms) {
-                        // Hold time reached - open menu
                         pad_menu_state_changed(PAD_MENU_ACTIVE);
                         g_waiting_for_release = true;
                     }
                 } else {
-                    // Tap mode - immediate
                     pad_menu_state_changed(PAD_MENU_ACTIVE);
                     g_waiting_for_release = true;
                 }
             } else {
                 g_hotkey_was_pressed = false;
                 if (g_config.hold_ms == 0 && g_waiting_for_release) {
-                    // Double tap detection would go here
                     g_waiting_for_release = false;
                 }
             }
             break;
         }
-        
+
         case PAD_MENU_READY: {
-            // Waiting for all hotkey buttons to be released
             if (!hotkey_pressed) {
                 g_waiting_for_release = false;
                 g_hotkey_was_pressed = false;
-                // Menu will be opened by ShellUI
             }
             break;
         }
-        
+
         case PAD_MENU_ACTIVE: {
-            // Menu is open - swallow input if configured
-            if (g_config.swallow_input) {
-                // Return zeroed data to game
-                // Note: This modifies the caller's data, so we need to be careful
-                // The actual swallowing happens in the hook functions
-            }
-            
-            // Check for close condition (same hotkey or special close combo)
-            // For now, menu closes via ShellUI IPC
+            // Menu is open
             break;
         }
-        
+
         case PAD_MENU_LIMITED: {
             break;
         }
     }
-    
+
     return g_state == PAD_MENU_ACTIVE && g_config.swallow_input;
 }
 
@@ -433,16 +508,28 @@ bool pad_menu_is_open() {
 
 void pad_menu_set_hotkey(uint32_t buttons, uint32_t hold_ms, PadHotkeyPreset preset) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    
+
     g_config.hotkey_buttons = buttons;
     g_config.hold_ms = hold_ms;
     g_config.preset = preset;
-    
+
     // Save to config
     set_config_int("menu.hotkey", buttons);
     set_config_int("menu.hold_ms", hold_ms);
     set_config_int("menu.preset", preset);
-    
+
+    // Update hook context if installed
+    if (g_hooks_installed && g_target_pid > 0 && g_hook_context_addr) {
+        // Update hotkey_buttons in context
+        if (pt_copyin(g_target_pid, &buttons, g_hook_context_addr + 16, sizeof(uint32_t))) {
+            hen_log(WARN, "[PadHooks] Failed to update hotkey in hook context: errno=%d", errno);
+        }
+        // Update hold_ms in context
+        if (pt_copyin(g_target_pid, &hold_ms, g_hook_context_addr + 20, sizeof(uint32_t))) {
+            hen_log(WARN, "[PadHooks] Failed to update hold_ms in hook context: errno=%d", errno);
+        }
+    }
+
     hen_log(INFO, "[PadHooks] Hotkey changed: buttons=0x%08x, hold_ms=%d, preset=%d",
             buttons, hold_ms, preset);
 }
@@ -454,15 +541,25 @@ void pad_menu_get_config(PadMenuConfig *config) {
 
 void pad_menu_set_enabled(bool enabled) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    
+
     if (g_config.enabled != enabled) {
         g_config.enabled = enabled;
         set_config_bool("menu.enabled", enabled ? 1 : 0, *(bool*)&enabled);
-        
+
         if (enabled) {
-            install_hooks();
+            if (g_target_pid > 0) {
+                install_hooks();
+            }
+            if (!g_poll_running) {
+                g_poll_running = true;
+                g_poll_thread = std::thread(poll_thread_func);
+            }
         } else {
             uninstall_hooks();
+            g_poll_running = false;
+            if (g_poll_thread.joinable()) {
+                g_poll_thread.join();
+            }
             pad_menu_state_changed(PAD_MENU_INERT);
         }
     }
@@ -470,13 +567,17 @@ void pad_menu_set_enabled(bool enabled) {
 
 void pad_hooks_on_game_change(pid_t new_pid) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    
+
     if (g_target_pid != new_pid) {
         hen_log(INFO, "[PadHooks] Game changed: %d -> %d", g_target_pid, new_pid);
-        g_target_pid = new_pid;
-        
+
         if (g_hooks_installed) {
             uninstall_hooks();
+        }
+
+        g_target_pid = new_pid;
+
+        if (g_config.enabled && g_target_pid > 0) {
             install_hooks();
         }
     }

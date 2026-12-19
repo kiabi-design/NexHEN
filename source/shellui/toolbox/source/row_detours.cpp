@@ -38,6 +38,7 @@ along with this program; see the file COPYING. If not, see
 #include "nav_patch.h"
 #include "overlay.h"
 #include "ui.h"
+#include "../../../daemon/headers/pad_hooks.h"
 
 #include <cmath>
 #include <sys/syscall.h>
@@ -174,20 +175,127 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
     // In-Game Menu settings
     if (id == "id_config_ingame_menu_enable") {
       std::string value = get_property_value(element, "Value");
-      if (value == "0" || value == "1")
-        ipc_send(SET_SETTING, {"menu.enabled", value == "1"});
+      if (value == "0" || value == "1") {
+        std::string resp;
+        if (ipc_send(SET_SETTING, {"menu.enabled", value == "1"}, &resp))
+          hen_log(INFO, "[Settings] menu.enabled=%s -> %s", value.c_str(), resp.c_str());
+        else
+          hen_log(WARN, "[Settings] menu.enabled=%s IPC failed", value.c_str());
+      }
       return;
     }
     if (id == "id_config_ingame_menu_swallow") {
       std::string value = get_property_value(element, "Value");
-      if (value == "0" || value == "1")
-        ipc_send(SET_SETTING, {"menu.swallow_input", value == "1"});
+      if (value == "0" || value == "1") {
+        std::string resp;
+        if (ipc_send(SET_SETTING, {"menu.swallow_input", value == "1"}, &resp))
+          hen_log(INFO, "[Settings] menu.swallow_input=%s -> %s", value.c_str(), resp.c_str());
+        else
+          hen_log(WARN, "[Settings] menu.swallow_input=%s IPC failed", value.c_str());
+      }
       return;
     }
     if (id == "id_config_ingame_menu_preset") {
       std::string value = get_property_value(element, "Value");
-      if (!value.empty() && value.size() <= 1 && value[0] >= '0' && value[0] <= '4')
-        ipc_send(SET_SETTING, {"menu.preset", (int32_t)(value[0] - '0')});
+      if (!value.empty() && value.size() <= 1 && value[0] >= '0' && value[0] <= '4') {
+        int32_t preset = (int32_t)(value[0] - '0');
+        std::string resp;
+        if (ipc_send(SET_SETTING, {"menu.preset", preset}, &resp))
+          hen_log(INFO, "[Settings] menu.preset=%d -> %s", preset, resp.c_str());
+        else
+          hen_log(WARN, "[Settings] menu.preset=%d IPC failed", preset);
+      }
+      return;
+    }
+    // Preset list item handlers
+    if (id == "id_config_ingame_menu_preset_l3r3_hold") {
+      std::string resp;
+      if (ipc_send(SET_SETTING, {"menu.preset", (int32_t)PAD_HOTKEY_L3_R3_HOLD}, &resp))
+        hen_log(INFO, "[Settings] menu.preset=L3+R3_HOLD -> %s", resp.c_str());
+      else
+        hen_log(WARN, "[Settings] menu.preset=L3+R3_HOLD IPC failed");
+      return;
+    }
+    if (id == "id_config_ingame_menu_preset_l3r3_tap") {
+      std::string resp;
+      if (ipc_send(SET_SETTING, {"menu.preset", (int32_t)PAD_HOTKEY_L3_R3_TAP}, &resp))
+        hen_log(INFO, "[Settings] menu.preset=L3+R3_TAP -> %s", resp.c_str());
+      else
+        hen_log(WARN, "[Settings] menu.preset=L3+R3_TAP IPC failed");
+      return;
+    }
+    if (id == "id_config_ingame_menu_preset_l1r1_hold") {
+      std::string resp;
+      if (ipc_send(SET_SETTING, {"menu.preset", (int32_t)PAD_HOTKEY_L1_R1_HOLD}, &resp))
+        hen_log(INFO, "[Settings] menu.preset=L1+R1_HOLD -> %s", resp.c_str());
+      else
+        hen_log(WARN, "[Settings] menu.preset=L1+R1_HOLD IPC failed");
+      return;
+    }
+    if (id == "id_config_ingame_menu_preset_l2r2_hold") {
+      std::string resp;
+      if (ipc_send(SET_SETTING, {"menu.preset", (int32_t)PAD_HOTKEY_L2_R2_HOLD}, &resp))
+        hen_log(INFO, "[Settings] menu.preset=L2+R2_HOLD -> %s", resp.c_str());
+      else
+        hen_log(WARN, "[Settings] menu.preset=L2+R2_HOLD IPC failed");
+      return;
+    }
+    if (id == "id_config_ingame_menu_preset_custom") {
+      std::string resp;
+      if (ipc_send(SET_SETTING, {"menu.preset", (int32_t)PAD_HOTKEY_CUSTOM}, &resp))
+        hen_log(INFO, "[Settings] menu.preset=CUSTOM -> %s", resp.c_str());
+      else
+        hen_log(WARN, "[Settings] menu.preset=CUSTOM IPC failed");
+      return;
+    }
+    if (id == "id_config_ingame_menu_custom_hotkey") {
+      // Cycle through common button combinations
+      static const uint32_t hotkey_combos[] = {
+        0x00000006,  // L3 + R3
+        0x00000C00,  // L1 + R1
+        0x00000300,  // L2 + R2
+        0x00000500,  // L1 + L2
+        0x00000A00,  // R1 + R2
+        0x00000402,  // L3 + L1
+        0x00000804,  // R3 + R1
+        0x00000802,  // L3 + R1
+        0x00000404,  // R3 + L1
+        0x0000C000,  // Cross + Circle
+      };
+      static const char *hotkey_names[] = {
+        "L3 + R3",
+        "L1 + R1",
+        "L2 + R2",
+        "L1 + L2",
+        "R1 + R2",
+        "L3 + L1",
+        "R3 + R1",
+        "L3 + R1",
+        "R3 + L1",
+        "Cross + Circle",
+      };
+      static const int num_combos = sizeof(hotkey_combos) / sizeof(hotkey_combos[0]);
+
+      std::string value = get_property_value(element, "Value");
+      uint32_t current = value.empty() ? 0x00000006 : (uint32_t)strtoul(value.c_str(), nullptr, 16);
+
+      int next_idx = 0;
+      for (int i = 0; i < num_combos; i++) {
+        if (hotkey_combos[i] == current) {
+          next_idx = (i + 1) % num_combos;
+          break;
+        }
+      }
+
+      uint32_t next = hotkey_combos[next_idx];
+      char buf[16];
+      snprintf(buf, sizeof(buf), "0x%08x", next);
+      set_property_value(element, "Value", mono_string_new(Root_Domain, buf));
+      std::string resp;
+      if (ipc_send(SET_SETTING, {"menu.hotkey", (int32_t)next}, &resp))
+        hen_log(INFO, "[Settings] menu.hotkey=%s (%s) -> %s", buf, hotkey_names[next_idx], resp.c_str());
+      else
+        hen_log(WARN, "[Settings] menu.hotkey=%s IPC failed", buf);
       return;
     }
     if (id == "id_config_ingame_menu_hold_ms") {
@@ -195,12 +303,17 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
       static const int hold_times[] = {1000, 2000, 3000, 4000, 5000};
       std::string value = get_property_value(element, "Value");
       int current = value.empty() ? 3000 : atoi(value.c_str());
-      int next = 3000;
+      int next = 1000; // Default to first if not found
       for (int i = 0; i < 5; i++) {
         if (hold_times[i] > current) { next = hold_times[i]; break; }
+        if (i == 4) next = hold_times[0]; // Wrap around
       }
       set_property_value(element, "Value", mono_string_new(Root_Domain, std::to_string(next).c_str()));
-      ipc_send(SET_SETTING, {"menu.hold_ms", next});
+      std::string resp;
+      if (ipc_send(SET_SETTING, {"menu.hold_ms", next}, &resp))
+        hen_log(INFO, "[Settings] menu.hold_ms=%d -> %s", next, resp.c_str());
+      else
+        hen_log(WARN, "[Settings] menu.hold_ms=%d IPC failed", next);
       return;
     }
     if (is_toolbox_placeholder(id))
@@ -263,6 +376,12 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
       config_map values = read_config();
       int hold_ms = config_number(values, "menu.hold_ms", 3000);
       set_property_value(element, "Value", mono_string_new(Root_Domain, std::to_string(hold_ms).c_str()));
+    } else if (id == "id_config_ingame_menu_custom_hotkey") {
+      config_map values = read_config();
+      uint32_t hotkey = config_number(values, "menu.hotkey", 0x00000006);
+      char buf[16];
+      snprintf(buf, sizeof(buf), "0x%08x", hotkey);
+      set_property_value(element, "Value", mono_string_new(Root_Domain, buf));
     } else if (is_toolbox_placeholder(id)) {
       Set_Property(mono_object_get_class(element), element, "Enabled", false);
     }

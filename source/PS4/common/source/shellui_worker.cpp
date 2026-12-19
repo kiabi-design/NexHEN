@@ -213,6 +213,11 @@ static int guard_set(uint32_t kind, const uint32_t *values, size_t count) {
   return guard_exchange(&request, sizeof(request), nullptr, 0) < 0 ? -1 : 0;
 }
 
+int shellui_open_ingame_menu(void) {
+  uint32_t command = SHELLUI_OPEN_INGAME_MENU_MAGIC;
+  return guard_exchange(&command, sizeof(command), nullptr, 0) < 0 ? -1 : 0;
+}
+
 void worker_forget(void) {
   log_pid = 0;
   log_context = 0;

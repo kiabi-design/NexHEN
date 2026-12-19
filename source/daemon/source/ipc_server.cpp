@@ -603,6 +603,12 @@ Reply action(Request &request) {
 
     return pkg_queue_remove(name) ? ok("removed")
                                   : fail("That target is not in the queue");
+
+  case ACTION_OPEN_INGAME_MENU:
+    // Send IPC to ShellUI to open the in-game menu
+    return ipc_send(ACTION, {(int32_t)ACTION_OPEN_INGAME_MENU}, nullptr)
+               ? ok("sent")
+               : fail("Failed to send to ShellUI");
   }
 
   return fail("Unknown action");

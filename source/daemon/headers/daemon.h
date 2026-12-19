@@ -80,6 +80,9 @@ bool set_payload_autoload(const std::string &name, bool enabled);
 bool set_payload_order(const std::string &names);
 void autoload_payloads();
 
+// ShellUI control
+int shellui_open_ingame_menu(void);
+
 bool set_payload_running(const std::string &name, int wanted,
                          std::string &message);
 bool launch_payload(const std::string &name, const std::string &path,

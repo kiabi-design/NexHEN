@@ -290,6 +290,8 @@ inline constexpr ToolboxItem toolbox_items[] = {
      "list_item", "", nullptr},
     {"id_config_ingame_menu_preset", "id_config_ingame_menu_preset_custom", "Custom",
      "list_item", "", nullptr},
+    {"id_config_ingame_menu", "id_config_ingame_menu_custom_hotkey", "Custom Hotkey", "button",
+     "Button combination for custom preset (cycles through options)", "timer"},
     {"id_config_ingame_menu", "id_config_ingame_menu_hold_ms", "Hold Time", "button",
      "How long to hold the buttons before menu opens (ms)", "timer"},
     {"id_config_ingame_menu", "id_config_ingame_menu_swallow", "Swallow Input",
