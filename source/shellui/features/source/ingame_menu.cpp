@@ -31,6 +31,7 @@ along with this program; see the file COPYING. If not, see
 
 #include "ingame_menu.h"
 #include "overlay.h"
+#include "../../../daemon/headers/pad_hooks.h"
 
 #include <atomic>
 #include <mutex>
