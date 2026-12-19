@@ -139,7 +139,6 @@ namespace {
 
 // Forward declarations
 static void pad_menu_state_changed(PadMenuState new_state);
-static uint64_t get_time_ms();
 static bool is_hotkey_pressed(uint32_t buttons);
 static void install_hooks();
 static void uninstall_hooks();
@@ -158,12 +157,6 @@ static void pad_menu_state_changed(PadMenuState new_state) {
             g_callback(new_state, g_user_data);
         }
     }
-}
-
-static uint64_t get_time_ms() {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 static bool is_hotkey_pressed(uint32_t buttons) {
