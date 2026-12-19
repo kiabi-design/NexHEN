@@ -178,16 +178,19 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
       if (value == "0" || value == "1")
         ipc_send(SET_SETTING, {"menu.enabled", value == "1"});
       return;
+    }
     if (id == "id_config_ingame_menu_swallow") {
       std::string value = get_property_value(element, "Value");
       if (value == "0" || value == "1")
         ipc_send(SET_SETTING, {"menu.swallow_input", value == "1"});
       return;
+    }
     if (id == "id_config_ingame_menu_preset") {
       std::string value = get_property_value(element, "Value");
       if (!value.empty() && value.size() <= 1 && value[0] >= '0' && value[0] <= '4')
         ipc_send(SET_SETTING, {"menu.preset", (int32_t)(value[0] - '0')});
       return;
+    }
     if (id == "id_config_ingame_menu_hold_ms") {
       // Cycle through common hold times: 1000, 2000, 3000, 4000, 5000
       static const int hold_times[] = {1000, 2000, 3000, 4000, 5000};
@@ -200,6 +203,7 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
       set_property_value(element, "Value", mono_string_new(Root_Domain, std::to_string(next).c_str()));
       ipc_send(SET_SETTING, {"menu.hold_ms", next});
       return;
+    }
     if (is_toolbox_placeholder(id))
       return;
   }
