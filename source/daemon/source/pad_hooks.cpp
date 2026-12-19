@@ -129,8 +129,25 @@ namespace {
     bool g_hooks_installed = false;
 
     // Allocated memory in game process
-    uintptr_t g_hook_context_addr = 0;  // Address of HookContext in game process
-    uintptr_t g_flag_addr = 0;          // Address of flag byte in game process
+    struct HookInfo {
+        const char *name;
+        uintptr_t func_addr;
+        uintptr_t context_addr;
+        struct detour_hook hook;
+    };
+
+    // We'll hook multiple pad functions
+    static constexpr const char *g_pad_function_names[] = {
+        "scePadRead",
+        "scePadReadState",
+        "scePadReadExt",
+        "scePadReadStateExt"
+    };
+    static constexpr int g_max_hooks = sizeof(g_pad_function_names) / sizeof(g_pad_function_names[0]);
+
+    HookInfo g_hooks[g_max_hooks];
+    int g_num_hooks = 0;
+    uintptr_t g_flag_addr = 0;  // Shared flag address
 
     // Poll thread
     std::thread g_poll_thread;
@@ -219,14 +236,18 @@ static bool allocate_game_memory(pid_t pid, uintptr_t *ctx_addr, uintptr_t *flag
 }
 
 static void free_game_memory(pid_t pid) {
-    if (g_hook_context_addr) {
-        pt_munmap(pid, g_hook_context_addr, sizeof(HookContext));
-        g_hook_context_addr = 0;
+    // Free all hook contexts
+    for (int i = 0; i < g_num_hooks; i++) {
+        if (g_hooks[i].context_addr) {
+            pt_munmap(pid, g_hooks[i].context_addr, sizeof(HookContext));
+            g_hooks[i].context_addr = 0;
+        }
     }
     if (g_flag_addr) {
         pt_munmap(pid, g_flag_addr, PAGE_SIZE);
         g_flag_addr = 0;
     }
+    g_num_hooks = 0;
 }
 
 static void install_hooks() {
@@ -236,66 +257,93 @@ static void install_hooks() {
 
     pid_t pid = g_target_pid;
 
-    // Allocate memory in game process
-    if (!allocate_game_memory(pid, &g_hook_context_addr, &g_flag_addr)) {
+    // Allocate memory in game process for shared flag
+    if (!allocate_game_memory(pid, &g_hooks[0].context_addr, &g_flag_addr)) {
+        // allocate_game_memory sets context_addr to the allocated context, we use the first one for flag
         return;
     }
 
-    // Find scePadReadState in game process
-    uintptr_t pad_read_state_addr = find_pad_function(pid, "scePadReadState");
-    if (!pad_read_state_addr) {
-        hen_log(WARN, "[PadHooks] Could not find scePadReadState in game process");
+    // For simplicity, we'll allocate separate contexts for each hook
+    // But share the same flag address
+    g_num_hooks = 0;
+
+    for (int i = 0; i < g_max_hooks; i++) {
+        const char *func_name = g_pad_function_names[i];
+        uintptr_t func_addr = find_pad_function(pid, func_name);
+
+        if (!func_addr) {
+            hen_log(DEBUG, "[PadHooks] %s not found in game process, skipping", func_name);
+            continue;
+        }
+
+        // Allocate memory for this hook's context
+        uintptr_t context_addr = 0;
+        uintptr_t dummy_flag = 0;
+        if (!allocate_game_memory(pid, &context_addr, &dummy_flag)) {
+            hen_log(WARN, "[PadHooks] Failed to allocate memory for %s hook", func_name);
+            continue;
+        }
+
+        // Prepare hook context
+        HookContext ctx = {};
+        ctx.shared_mem = g_flag_addr;
+        ctx.hotkey_buttons = g_config.hotkey_buttons;
+        ctx.hold_ms = g_config.hold_ms;
+        memcpy(ctx.hook_code, g_hook_code, sizeof(g_hook_code));
+
+        // Write hook context to game process
+        if (pt_copyin(pid, &ctx, context_addr, sizeof(HookContext))) {
+            hen_log(ERROR, "[PadHooks] Failed to write hook context for %s to PID %d: errno=%d", func_name, (int)pid, errno);
+            continue;
+        }
+
+        // Hook function address is at context + 0x100
+        uintptr_t hook_func_addr = context_addr + 0x100;
+
+        // Set up detour hook
+        struct detour_hook hook = {};
+        hook.original.address = func_addr;
+        hook.original.hook_len = MIN_HOOK_LENGTH;
+        hook.destination = hook_func_addr;
+
+        // Install hook using detour_function
+        if (!detour_function(pid, &hook)) {
+            hen_log(ERROR, "[PadHooks] detour_function failed for %s in PID %d: errno=%d", func_name, (int)pid, errno);
+            continue;
+        }
+
+        // Commit the detour
+        if (commit_detour(pid, &hook)) {
+            hen_log(ERROR, "[PadHooks] commit_detour failed for %s in PID %d: errno=%d", func_name, (int)pid, errno);
+            restore_detour(pid, &hook);
+            release_detour(pid, &hook);
+            continue;
+        }
+
+        // Update trampoline address in hook context (set by detour_function)
+        if (pt_copyin(pid, &hook.trampoline, context_addr, sizeof(uintptr_t))) {
+            hen_log(WARN, "[PadHooks] Failed to update trampoline in hook context for %s: errno=%d", func_name, errno);
+        }
+
+        // Store hook info
+        g_hooks[g_num_hooks].name = func_name;
+        g_hooks[g_num_hooks].func_addr = func_addr;
+        g_hooks[g_num_hooks].context_addr = context_addr;
+        g_hooks[g_num_hooks].hook = hook;
+        g_num_hooks++;
+
+        hen_log(INFO, "[PadHooks] Hooked %s at 0x%lx (hook at 0x%lx, trampoline at 0x%lx)",
+                func_name, (unsigned long)func_addr, (unsigned long)hook_func_addr, (unsigned long)hook.trampoline);
+    }
+
+    if (g_num_hooks == 0) {
+        hen_log(WARN, "[PadHooks] No pad functions hooked");
         free_game_memory(pid);
         return;
-    }
-
-    // Prepare hook context
-    HookContext ctx = {};
-    ctx.shared_mem = g_flag_addr;
-    ctx.hotkey_buttons = g_config.hotkey_buttons;
-    ctx.hold_ms = g_config.hold_ms;
-    memcpy(ctx.hook_code, g_hook_code, sizeof(g_hook_code));
-
-    // Write hook context to game process
-    if (pt_copyin(pid, &ctx, g_hook_context_addr, sizeof(HookContext))) {
-        hen_log(ERROR, "[PadHooks] Failed to write hook context to PID %d: errno=%d", (int)pid, errno);
-        free_game_memory(pid);
-        return;
-    }
-
-    // Hook function address is at context + 0x100
-    uintptr_t hook_func_addr = g_hook_context_addr + 0x100;
-
-    // Set up detour hook
-    struct detour_hook hook = {};
-    hook.original.address = pad_read_state_addr;
-    hook.original.hook_len = MIN_HOOK_LENGTH;
-    hook.destination = hook_func_addr;
-
-    // Install hook using detour_function
-    if (!detour_function(pid, &hook)) {
-        hen_log(ERROR, "[PadHooks] detour_function failed for PID %d: errno=%d", (int)pid, errno);
-        free_game_memory(pid);
-        return;
-    }
-
-    // Commit the detour
-    if (commit_detour(pid, &hook)) {
-        hen_log(ERROR, "[PadHooks] commit_detour failed for PID %d: errno=%d", (int)pid, errno);
-        restore_detour(pid, &hook);
-        release_detour(pid, &hook);
-        free_game_memory(pid);
-        return;
-    }
-
-    // Update trampoline address in hook context (set by detour_function)
-    if (pt_copyin(pid, &hook.trampoline, g_hook_context_addr, sizeof(uintptr_t))) {
-        hen_log(WARN, "[PadHooks] Failed to update trampoline in hook context: errno=%d", errno);
     }
 
     g_hooks_installed = true;
-    hen_log(PASS, "[PadHooks] Hooks installed successfully in PID %d (hook at 0x%lx, trampoline at 0x%lx)",
-            (int)pid, (unsigned long)hook_func_addr, (unsigned long)hook.trampoline);
+    hen_log(PASS, "[PadHooks] %d hooks installed successfully in PID %d", g_num_hooks, (int)pid);
 }
 
 static void uninstall_hooks() {
@@ -305,28 +353,18 @@ static void uninstall_hooks() {
 
     pid_t pid = g_target_pid;
 
-    // We need to restore the original function
-    // Find the function address again
-    uintptr_t pad_read_state_addr = find_pad_function(pid, "scePadReadState");
-    if (pad_read_state_addr) {
-        struct detour_hook hook = {};
-        hook.original.address = pad_read_state_addr;
-        hook.trampoline = 0;  // Will be read from context
+    // Restore all hooks
+    for (int i = 0; i < g_num_hooks; i++) {
+        struct detour_hook &hook = g_hooks[i].hook;
 
-        // Read trampoline from context
-        uintptr_t trampoline = 0;
-        if (!pt_copyout(pid, g_hook_context_addr, &trampoline, sizeof(uintptr_t))) {
-            hook.trampoline = trampoline;
+        // Restore the original function
+        if (restore_detour(pid, &hook)) {
+            hen_log(WARN, "[PadHooks] restore_detour failed for %s: errno=%d", g_hooks[i].name, errno);
+        }
 
-            // Restore the original function
-            if (restore_detour(pid, &hook)) {
-                hen_log(WARN, "[PadHooks] restore_detour failed: errno=%d", errno);
-            }
-
-            // Release the detour resources
-            if (release_detour(pid, &hook)) {
-                hen_log(WARN, "[PadHooks] release_detour failed: errno=%d", errno);
-            }
+        // Release the detour resources
+        if (release_detour(pid, &hook)) {
+            hen_log(WARN, "[PadHooks] release_detour failed for %s: errno=%d", g_hooks[i].name, errno);
         }
     }
 
@@ -511,15 +549,18 @@ void pad_menu_set_hotkey(uint32_t buttons, uint32_t hold_ms, PadHotkeyPreset pre
     set_config_int("menu.hold_ms", hold_ms);
     set_config_int("menu.preset", preset);
 
-    // Update hook context if installed
-    if (g_hooks_installed && g_target_pid > 0 && g_hook_context_addr) {
-        // Update hotkey_buttons in context
-        if (pt_copyin(g_target_pid, &buttons, g_hook_context_addr + 16, sizeof(uint32_t))) {
-            hen_log(WARN, "[PadHooks] Failed to update hotkey in hook context: errno=%d", errno);
-        }
-        // Update hold_ms in context
-        if (pt_copyin(g_target_pid, &hold_ms, g_hook_context_addr + 20, sizeof(uint32_t))) {
-            hen_log(WARN, "[PadHooks] Failed to update hold_ms in hook context: errno=%d", errno);
+    // Update hook contexts if installed
+    if (g_hooks_installed && g_target_pid > 0) {
+        for (int i = 0; i < g_num_hooks; i++) {
+            uintptr_t context_addr = g_hooks[i].context_addr;
+            // Update hotkey_buttons in context
+            if (pt_copyin(g_target_pid, &buttons, context_addr + 16, sizeof(uint32_t))) {
+                hen_log(WARN, "[PadHooks] Failed to update hotkey in %s hook context: errno=%d", g_hooks[i].name, errno);
+            }
+            // Update hold_ms in context
+            if (pt_copyin(g_target_pid, &hold_ms, context_addr + 20, sizeof(uint32_t))) {
+                hen_log(WARN, "[PadHooks] Failed to update hold_ms in %s hook context: errno=%d", g_hooks[i].name, errno);
+            }
         }
     }
 
