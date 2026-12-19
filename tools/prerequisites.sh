@@ -452,7 +452,7 @@ build_services() {
     local console="$1"
 
     build_service ftpsrv "$FTPSRV_REPO" "Makefile.$console" "ftpsrv-$console.elf" &&
-        build_service klogsrv "$KLOGSRV_REPO" "Makefile.$console" "build/$console/klogsrv-$console.elf" &&
+        build_service klogsrv "$KLOGSRV_REPO" "Makefile.$console" "klogsrv-$console.elf" &&
         build_service websrv "$WEBSRV_REPO" "Makefile.$console" "build/$console/websrv-$console.elf" "" env &&
         build_service shsrv "$SHSRV_REPO" "Makefile.$console" "build/$console/shsrv-$console.elf" "${SHSRV_LOCAL_DIR-}" env &&
         build_service rpcsrv "$RPCSRV_REPO" "Makefile.$console" "build/$console/rpcsrv-$console.elf" &&
