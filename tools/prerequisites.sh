@@ -497,15 +497,55 @@ elfldr_make() {
 }
 
 elfldr_find() {
-    # elfldr_find <dir> <relative path>: prints the artifact wherever it ended up
-    local dir="$1" rel="$2"
+    # elfldr_find <dir> <relative path>: prints the artifact wherever it ended up.
+    # Upstream renamed its outputs (elfldr-ps5.elf -> elfldr_nxg-ps5.elf), so a
+    # file with the same console and extension and an "elfldr*" prefix counts too.
+    local dir="$1" rel="$2" base stem ext found pattern
 
     if [ -f "$dir/$rel" ]; then
         printf '%s' "$dir/$rel"
         return 0
     fi
 
-    find "$dir" -type f -name "$(basename "$rel")" -not -path '*/.git/*' -not -path '*/deps/*' 2> /dev/null | head -n 1 | grep .
+    base="$(basename "$rel")"
+
+    found="$(find "$dir" -type f -name "$base" -not -path '*/.git/*' -not -path '*/deps/*' 2> /dev/null | head -n 1)"
+    [ -n "$found" ] && { printf '%s' "$found"; return 0; }
+
+    ext="${base##*.}"
+    stem="${base%.*}"
+    pattern="elfldr*-${stem#elfldr-}.$ext"
+
+    found="$(find "$dir" -type f -name "$pattern" -not -name 'lib-*' -not -path '*/.git/*' -not -path '*/deps/*' \
+        -not -path '*/objects/*' 2> /dev/null | sort | head -n 1)"
+    [ -n "$found" ] && { printf '%s' "$found"; return 0; }
+
+    return 1
+}
+
+elfldr_discover() {
+    # elfldr_discover <dir> <console> <ptrace_dir> <relative path>
+    # Reads the elfldr Makefile's own target list and tries every target that
+    # could plausibly produce the missing file.
+    local dir="$1" console="$2" ptrace="$3" rel="$4" base target found
+    local -a targets=()
+
+    base="$(basename "$rel")"
+
+    while IFS= read -r target; do
+        [ -n "$target" ] && targets+=("$target")
+    done < <(make -C "$dir" -pn "PLATFORM=$console" "PTRACE_DIR=$ptrace" 2> /dev/null |
+        grep -E '^[A-Za-z0-9_./-]+:([^=]|$)' | cut -d: -f1 | sort -u |
+        grep -E "(^|/)(${base//./\\.}|bin|payload|loader|$console|${base%.*})$|\\.bin$" | head -n 20)
+
+    targets+=(bin payload "$console" "elfldr-$console.bin")
+
+    for target in "${targets[@]}"; do
+        elfldr_make "$dir" "$console" "$ptrace" "$target" > /dev/null 2>&1
+        found="$(elfldr_find "$dir" "$rel")" && { printf '%s' "$found"; return 0; }
+    done
+
+    return 1
 }
 
 build_elfldr() {
@@ -541,6 +581,11 @@ build_elfldr() {
             artifact="$(elfldr_find "$elfldr_dir" "$rel")"
         fi
 
+        # 2b. Look through the elfldr Makefile for a target that makes it.
+        if [ -z "$artifact" ]; then
+            artifact="$(elfldr_discover "$elfldr_dir" "$console" "$ptrace_dir" "$rel")"
+        fi
+
         # 3. Rebuild from a clean tree.
         if [ -z "$artifact" ] && [ -z "${ELFLDR_DIR-}" ]; then
             log_warn "$name is still missing, rebuilding elfldr from scratch..."
@@ -557,6 +602,8 @@ build_elfldr() {
             fi
 
             log_warn "Could not build $name; trying the latest elfldr release..."
+            log_warn "Makefile lines in elfldr that mention bin/$console:"
+            grep -nE "bin|$console" "$elfldr_dir"/Makefile* 2> /dev/null | head -n 25 | sed 's/^/    /'
             log_warn "Files elfldr did produce:"
             find "$elfldr_dir/build" -type f 2> /dev/null | head -n 20 | sed 's/^/    /'
 
