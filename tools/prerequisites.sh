@@ -66,7 +66,7 @@ MINHOOK_REV="8af6b4acae5a9388fd742b56fa79ece89d96f823"
 TINYAES_REPO="https://github.com/kokke/tiny-AES-c.git"
 TINYAES_REV="23856752fbd139da0b8ca6e471a13d5bcc99a08d"
 BINLDR_REPO="${BINLDR_REPO:-ps-payload-dev/binldr}"
-FTPSRV_REPO="${FTPSRV_REPO:-ps5-payload-dev/ftpsrv}"
+FTPSRV_REPO="${FTPSRV_REPO:-ps-payload-dev/ftpsrv}"
 KLOGSRV_REPO="${KLOGSRV_REPO:-ps-payload-dev/klogsrv}"
 GDBSRV_REPO="${GDBSRV_REPO:-ps-payload-dev/gdbsrv}"
 WEBSRV_REPO="${WEBSRV_REPO:-ps-payload-dev/websrv}"
@@ -404,14 +404,34 @@ make_service() (
         arg) make_args=("DEPS_DIR=$DEPS") ;;
     esac
 
-    env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL "${make_env[@]}" \
-        make -C "$temp_dir/source" -f "$makefile" -j"$(nproc)" "${make_args[@]}" "$goal" > "$temp_dir/make.log" 2>&1 || {
+    # Upstream Makefiles sometimes move or rename their output, so try the
+    # expected goal first, then the bare file name, then the default target.
+    built=""
+    for candidate in "$goal" "$(basename "$goal")" ""; do
+        if [ -z "$built" ]; then
+            if env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL "${make_env[@]}" \
+                make -C "$temp_dir/source" -f "$makefile" -j"$(nproc)" "${make_args[@]}" ${candidate:+"$candidate"} > "$temp_dir/make.log" 2>&1; then
+                if [ -f "$temp_dir/source/$goal" ]; then
+                    built="$temp_dir/source/$goal"
+                elif [ -f "$temp_dir/source/$(basename "$goal")" ]; then
+                    built="$temp_dir/source/$(basename "$goal")"
+                else
+                    built="$(find "$temp_dir/source" -type f -name "$(basename "$goal")" -not -path '*/.git/*' | head -n 1)"
+                    if [ -z "$built" ]; then
+                        built="$(find "$temp_dir/source" -type f -name "$name*.elf" -not -path '*/.git/*' | head -n 1)"
+                    fi
+                fi
+            fi
+        fi
+    done
+
+    if [ -z "$built" ]; then
         log_error "make failed while building $name"
         tail -n 20 "$temp_dir/make.log" | sed 's/^/    /'
         exit 1
-    }
+    fi
 
-    install_asset "$temp_dir/source/$goal" "$destination" || {
+    install_asset "$built" "$destination" || {
         log_error "Could not install $5"
         exit 1
     }
@@ -451,8 +471,8 @@ build_service() {
 build_services() {
     local console="$1"
 
-    build_service ftpsrv "$FTPSRV_REPO" "Makefile.$console" "ftpsrv-$console.elf" &&
-        build_service klogsrv "$KLOGSRV_REPO" "Makefile.$console" "klogsrv-$console.elf" &&
+    build_service ftpsrv "$FTPSRV_REPO" "Makefile.$console" "build/$console/ftpsrv-$console.elf" &&
+        build_service klogsrv "$KLOGSRV_REPO" "Makefile.$console" "build/$console/klogsrv-$console.elf" &&
         build_service websrv "$WEBSRV_REPO" "Makefile.$console" "build/$console/websrv-$console.elf" "" env &&
         build_service shsrv "$SHSRV_REPO" "Makefile.$console" "build/$console/shsrv-$console.elf" "${SHSRV_LOCAL_DIR-}" env &&
         build_service rpcsrv "$RPCSRV_REPO" "Makefile.$console" "build/$console/rpcsrv-$console.elf" &&
@@ -551,9 +571,7 @@ require_assets() {
 }
 
 prerequisites_ps4() {
-    # The upstream elfldr Makefile names the PS4 outputs with the "_nxg" suffix.
-    # Keep the NexHEN asset filenames stable while copying from the actual build outputs.
-    build_elfldr ps4 build/ps4/elfldr_nxg-ps4.bin:elfldr-ps4.bin build/ps4/elfldr_nxg-ps4.elf:elfldr-ps4.elf &&
+    build_elfldr ps4 build/ps4/elfldr-ps4.bin:elfldr-ps4.bin build/ps4/elfldr-ps4.elf:elfldr-ps4.elf &&
         build_service binldr "$BINLDR_REPO" Makefile.ps4 build/binldr.elf "" arg &&
         build_services ps4 &&
         require_assets elfldr-ps4.bin elfldr-ps4.elf binldr.elf ftpsrv.elf klogsrv.elf websrv.elf shsrv.elf \
