@@ -397,8 +397,8 @@ static void *app_thread(void *) {
       reap_sandboxes(mounted_sandbox);
 
       if (tid != SHELLUI_TID &&
-        pad_hooks_on_game_change(current_pid);
           (tid.starts_with("CUSA") || tid.starts_with("PPSA"))) {
+        pad_hooks_on_game_change(current_pid);
         hen_log(INFO, "[Monitor] Target game detected: %s (PID %d)",
                 tid.c_str(), current_pid);
 
