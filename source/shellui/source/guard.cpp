@@ -37,7 +37,7 @@ along with this program; see the file COPYING. If not, see
 #include "mono_utilities.h"
 #include "nav_patch.h"
 #include "overlay.h"
-#include "common/headers/shellui.h"
+#include "shellui.h"
 
 #include <time.h>
 
