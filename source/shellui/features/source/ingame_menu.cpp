@@ -157,7 +157,7 @@ uint32_t read_buttons(uint64_t now) {
 // ------------------------------------------------------------------ settings
 
 struct Settings {
-  bool enabled, block;
+  bool enabled;
   unsigned preset;
   uint32_t mask, hold_ms;
 };
@@ -174,7 +174,6 @@ void refresh_settings(uint64_t now) {
 #ifdef __ORBIS__
   // ShellUI on PS4 gets its settings pushed by the daemon
   settings.enabled = shellui_options() & SHELLUI_OPTION_INGAME_MENU;
-  settings.block = shellui_options() & SHELLUI_OPTION_INGAME_BLOCK;
 #else
   settings.enabled = config_enabled("menu.enabled");
 #endif
@@ -296,39 +295,6 @@ void toggle_selected() {
   }
 
   reload(false);
-}
-
-// ------------------------------------------------------------ input blocking
-
-bool blocking;
-uint64_t next_block;
-
-bool send_block(bool on) {
-  return ipc_send(ACTION, {(int32_t)ACTION_PAD_BLOCK, (int32_t)on});
-}
-
-// PS4 only (settings.block is never set on PS5). The daemon hooks the game's
-// pad functions. The calls repeat as a heartbeat,
-// and the release waits until the buttons are up so that the press which closed
-// the menu does not reach the game.
-void update_blocking(uint64_t now, uint32_t buttons) {
-  if (is_open && settings.block) {
-    if (now < next_block)
-      return;
-
-    if (send_block(true)) {
-      blocking = true;
-      next_block = now + 1000;
-    } else {
-      next_block = now + 5000;
-      status = tr("Game input is not blocked");
-      dirty = true;
-    }
-  } else if (blocking && !(buttons & 0x7FFFFFFF)) {
-    send_block(false);
-    blocking = false;
-    next_block = 0;
-  }
 }
 
 // ------------------------------------------------------------------- drawing
@@ -551,10 +517,6 @@ void ingame_menu_frame() {
 
   if (!settings.enabled) {
     ingame_menu_close();
-
-    if (blocking)
-      update_blocking(now, read_buttons(now));
-
     return;
   }
 
@@ -584,8 +546,6 @@ void ingame_menu_frame() {
     if (overlay_detail::running_app() <= 0)
       ingame_menu_close();
   }
-
-  update_blocking(now, buttons);
 
   if (is_open)
     present();
