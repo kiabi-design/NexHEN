@@ -18,6 +18,7 @@ along with this program; see the file COPYING. If not, see
 
 #include "config.h"
 #include "daemon.h"
+#include "pad_hooks.h"
 #include "globals.h"
 #include "ipc.h"
 #include "log.h"
@@ -613,6 +614,13 @@ Reply action(Request &request) {
 
     return pkg_queue_remove(name) ? ok("removed")
                                   : fail("That target is not in the queue");
+
+  case ACTION_PAD_BLOCK:
+    if (!number_arg(request, 1, value))
+      return fail("Expected 0 or 1");
+
+    return pad_block_set(value != 0) ? ok()
+                                     : fail("Cannot block the game input");
 
   case ACTION_OPEN_INGAME_MENU:
 #ifdef __ORBIS__

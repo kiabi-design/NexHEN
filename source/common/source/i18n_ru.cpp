@@ -873,6 +873,12 @@ const i18n_entry i18n_ru_table[] = {
      "Меню открывается только во время игры"},
     {"✕ Toggle   ○ Close   △ Refresh   L1/R1 Tabs",
      "✕ Вкл/выкл   ○ Закрыть   △ Обновить   L1/R1 Вкладки"},
+    {"Block Game Input",
+     "Блокировать кнопки в игре"},
+    {"The game gets no input while the menu is open",
+     "Пока меню открыто, игра не получает нажатия"},
+    {"Game input is not blocked",
+     "Кнопки в игре не заблокированы"},
 };
 
 const size_t i18n_ru_count = sizeof(i18n_ru_table) / sizeof(i18n_ru_table[0]);

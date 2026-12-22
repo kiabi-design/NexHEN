@@ -157,7 +157,7 @@ uint32_t read_buttons(uint64_t now) {
 // ------------------------------------------------------------------ settings
 
 struct Settings {
-  bool enabled;
+  bool enabled, block;
   unsigned preset;
   uint32_t mask, hold_ms;
 };
@@ -174,6 +174,7 @@ void refresh_settings(uint64_t now) {
 #ifdef __ORBIS__
   // ShellUI on PS4 gets its settings pushed by the daemon
   settings.enabled = shellui_options() & SHELLUI_OPTION_INGAME_MENU;
+  settings.block = shellui_options() & SHELLUI_OPTION_INGAME_BLOCK;
 #else
   settings.enabled = config_enabled("menu.enabled");
 #endif
@@ -297,11 +298,46 @@ void toggle_selected() {
   reload(false);
 }
 
+// ------------------------------------------------------------ input blocking
+
+bool blocking;
+uint64_t next_block;
+
+bool send_block(bool on) {
+  return ipc_send(ACTION, {(int32_t)ACTION_PAD_BLOCK, (int32_t)on});
+}
+
+// PS4 only (settings.block is never set on PS5). The daemon hooks the game's
+// pad functions. The calls repeat as a heartbeat,
+// and the release waits until the buttons are up so that the press which closed
+// the menu does not reach the game.
+void update_blocking(uint64_t now, uint32_t buttons) {
+  if (is_open && settings.block) {
+    if (now < next_block)
+      return;
+
+    if (send_block(true)) {
+      blocking = true;
+      next_block = now + 1000;
+    } else {
+      next_block = now + 5000;
+      status = tr("Game input is not blocked");
+      dirty = true;
+    }
+  } else if (blocking && !(buttons & 0x7FFFFFFF)) {
+    send_block(false);
+    blocking = false;
+    next_block = 0;
+  }
+}
+
 // ------------------------------------------------------------------- drawing
 
-constexpr int kRows = 8;
-constexpr float kWidth = 760.0f, kRowHeight = 46.0f, kListTop = 128.0f;
-constexpr float kHeight = kListTop + kRows * kRowHeight + 100.0f;
+constexpr int kRows = 7;
+constexpr float kWidth = 440.0f, kRowHeight = 38.0f, kListTop = 88.0f;
+constexpr float kHeight = kListTop + kRows * kRowHeight + 62.0f;
+constexpr float kMargin = 36.0f; // distance from the top right corner
+constexpr float kOpacity = 1.0f; // background: 0 is invisible, 1 is solid
 
 uint32_t root_handle;
 std::vector<uint32_t> widgets;
@@ -347,37 +383,60 @@ void text(MonoObject *root, float x, float y, const std::string &value,
                          create_ui_font(size, 0, 0), 0, 0, r, g, b, 1.0f));
 }
 
+// Cuts long names on a UTF-8 boundary.
+std::string shortened(const std::string &value, size_t limit) {
+  size_t at = 0, letters = 0;
+
+  while (at < value.size() && letters < limit) {
+    ++at;
+
+    while (at < value.size() && (value[at] & 0xC0) == 0x80)
+      ++at;
+
+    ++letters;
+  }
+
+  return at < value.size() ? value.substr(0, at) + "..." : value;
+}
+
+void toggle_switch(MonoObject *root, float x, float y, bool on) {
+  if (on)
+    box(root, x, y, 48.0f, 22.0f, 0.1f, 0.55f, 1.0f, 1.0f);
+  else
+    box(root, x, y, 48.0f, 22.0f, 0.3f, 0.32f, 0.38f, 1.0f);
+
+  box(root, on ? x + 29.0f : x + 3.0f, y + 3.0f, 16.0f, 16.0f, 1.0f, 1.0f,
+      1.0f, 1.0f);
+}
+
 void draw(MonoObject *root) {
   float screen_w = Get_Property<float>(widget_class(), root, "Width");
-  float screen_h = Get_Property<float>(widget_class(), root, "Height");
 
   if (screen_w < 640.0f)
     screen_w = kScreenWidth;
 
-  if (screen_h < 360.0f)
-    screen_h = kScreenHeight;
-
-  const float x = (screen_w - kWidth) / 2.0f;
-  const float y = (screen_h - kHeight) / 2.0f;
+  const float x = screen_w - kWidth - kMargin;
+  const float y = kMargin;
 
   root_handle = keep(root);
 
-  box(root, x, y, kWidth, kHeight, 0.02f, 0.02f, 0.02f, 0.9f);
-  box(root, x, y, 4.0f, kHeight, 1.0f, 0.0f, 1.0f, 1.0f);
-  text(root, x + 26, y + 18, tr("nexHEN In-Game Menu"), 28, 1.0f, 0.3f, 1.0f);
+  box(root, x, y, kWidth, kHeight, 0.02f, 0.07f, 0.2f, kOpacity);
+  box(root, x, y, kWidth, 3.0f, 0.1f, 0.55f, 1.0f, 1.0f);
+  text(root, x + 16, y + 10, tr("nexHEN In-Game Menu"), 20, 0.45f, 0.75f,
+       1.0f);
 
   const char *names[kTabs] = {tr("Plugins"), tr("Cheats")};
 
   for (int i = 0; i < kTabs; ++i) {
-    const float left = x + 26 + i * (kWidth / 2.0f - 26);
+    const float left = x + 16 + i * (kWidth / 2.0f - 8);
     const bool active = i == tab;
 
     if (active)
-      box(root, left, y + 108, kWidth / 2.0f - 60, 3.0f, 1.0f, 0.0f, 1.0f,
+      box(root, left, y + 78, kWidth / 2.0f - 24, 3.0f, 0.1f, 0.55f, 1.0f,
           1.0f);
 
-    text(root, left, y + 72, names[i], 24, active ? 1.0f : 0.55f,
-         active ? 1.0f : 0.55f, active ? 1.0f : 0.55f);
+    text(root, left, y + 48, names[i], 18, active ? 1.0f : 0.5f,
+         active ? 1.0f : 0.6f, active ? 1.0f : 0.75f);
   }
 
   if (selected < scroll)
@@ -391,44 +450,33 @@ void draw(MonoObject *root) {
     const float top = y + kListTop + row * kRowHeight;
 
     if (scroll + row == selected)
-      box(root, x + 16, top, kWidth - 32, kRowHeight - 4, 1.0f, 0.0f, 1.0f,
-          0.3f);
+      box(root, x + 8, top, kWidth - 16, kRowHeight - 4, 0.1f, 0.45f, 0.95f,
+          0.45f);
 
-    std::string name = entry.name;
-
-    if (name.size() > 96) { // cut on a UTF-8 boundary
-      size_t cut = 93;
-
-      while (cut && (name[cut] & 0xC0) == 0x80)
-        --cut;
-
-      name = name.substr(0, cut) + "...";
-    }
-
-    text(root, x + 30, top + 8, name, 20, 1.0f, 1.0f, 1.0f);
-    text(root, x + kWidth - 110, top + 8, tr(entry.on ? "ON" : "OFF"), 20,
-         entry.on ? 0.3f : 0.6f, entry.on ? 1.0f : 0.6f,
-         entry.on ? 0.4f : 0.6f);
+    text(root, x + 18, top + 6, shortened(entry.name, 32), 17, 1.0f, 1.0f,
+         1.0f);
+    toggle_switch(root, x + kWidth - 66, top + 6, entry.on);
   }
 
   if (entries.empty())
-    text(root, x + 30, y + kListTop + 8,
+    text(root, x + 18, y + kListTop + 6,
          tr(tab == kPlugins ? "No plugins found"
                             : "No cheats for this game"),
-         20, 0.6f, 0.6f, 0.6f);
+         17, 0.6f, 0.7f, 0.85f);
 
   const float bottom = y + kListTop + kRows * kRowHeight;
 
   if ((int)entries.size() > kRows)
-    text(root, x + kWidth - 110, bottom + 8,
+    text(root, x + kWidth - 76, y + 14,
          trf("%u of %u", (unsigned)(selected + 1), (unsigned)entries.size()),
-         18, 0.6f, 0.6f, 0.6f);
+         14, 0.6f, 0.7f, 0.85f);
 
   if (!status.empty())
-    text(root, x + 26, bottom + 8, status, 18, 1.0f, 0.5f, 0.4f);
+    text(root, x + 16, bottom + 6, status, 14, 1.0f, 0.55f, 0.45f);
 
-  text(root, x + 26, bottom + 52,
-       tr("✕ Toggle   ○ Close   △ Refresh   L1/R1 Tabs"), 18, 0.6f, 0.6f, 0.6f);
+  text(root, x + 16, bottom + 32,
+       tr("✕ Toggle   ○ Close   △ Refresh   L1/R1 Tabs"), 14, 0.6f, 0.7f,
+       0.85f);
 }
 
 void present() {
@@ -503,6 +551,10 @@ void ingame_menu_frame() {
 
   if (!settings.enabled) {
     ingame_menu_close();
+
+    if (blocking)
+      update_blocking(now, read_buttons(now));
+
     return;
   }
 
@@ -526,19 +578,17 @@ void ingame_menu_frame() {
     navigate(pressed);
   }
 
-  if (!is_open)
-    return;
-
-  if (now >= next_app_check) {
+  if (is_open && now >= next_app_check) {
     next_app_check = now + 1000;
 
-    if (overlay_detail::running_app() <= 0) {
+    if (overlay_detail::running_app() <= 0)
       ingame_menu_close();
-      return;
-    }
   }
 
-  present();
+  update_blocking(now, buttons);
+
+  if (is_open)
+    present();
 }
 
 void ingame_menu_request_open() {

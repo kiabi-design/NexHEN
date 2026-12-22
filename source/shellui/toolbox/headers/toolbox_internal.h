@@ -279,6 +279,11 @@ inline constexpr ToolboxItem toolbox_items[] = {
      "buttons"},
     {"id_config_ingame_menu", "id_config_ingame_menu_enable", "Enable In-Game Menu",
      "toggle_switch", "Turns the in-game menu on or off", nullptr},
+#ifdef __ORBIS__
+    {"id_config_ingame_menu", "id_config_ingame_menu_swallow",
+     "Block Game Input", "toggle_switch",
+     "The game gets no input while the menu is open", nullptr},
+#endif
     {"id_config_ingame_menu", "id_config_ingame_menu_preset", "Hotkey Preset",
      "list", "Button combination that opens and closes the menu", nullptr},
     {"id_config_ingame_menu_preset", "id_config_ingame_menu_preset_l3r3", "L3 + R3",

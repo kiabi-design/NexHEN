@@ -108,6 +108,7 @@ along with this program; see the file COPYING. If not, see
 #define SHELLUI_OPTION_FPS_AVERAGE (1ull << 36)
 #define SHELLUI_OPTION_UPTIME (1ull << 37)
 #define SHELLUI_OPTION_INGAME_MENU (1ull << 38)
+#define SHELLUI_OPTION_INGAME_BLOCK (1ull << 39)
 
 #ifdef __cplusplus
 
@@ -169,6 +170,8 @@ inline constexpr ShellUISetting shellui_settings[] = {
     {SHELLUI_OPTION_DISC_EJECT, "disc.eject", "id_config_disc_eject"},
     {SHELLUI_OPTION_INGAME_MENU, "menu.enabled",
      "id_config_ingame_menu_enable"},
+    {SHELLUI_OPTION_INGAME_BLOCK, "menu.swallow_input",
+     "id_config_ingame_menu_swallow"},
 };
 
 inline constexpr unsigned SHELLUI_SETTING_COUNT =
