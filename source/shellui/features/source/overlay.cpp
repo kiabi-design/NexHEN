@@ -41,10 +41,6 @@ along with this program; see the file COPYING. If not, see
 using namespace overlay_detail;
 
 namespace {
-uint32_t keep(MonoObject *object) {
-  return object ? mono_gchandle_new(object, 1) : 0;
-}
-
 MonoClass *label_class() { return pui_class(pui_ui2, "Label"); }
 MonoClass *panel_class() { return pui_class(pui_ui2, "Panel"); }
 

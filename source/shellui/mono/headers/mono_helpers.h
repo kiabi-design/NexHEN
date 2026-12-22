@@ -72,6 +72,8 @@ int overlay_row_number(const std::string &id);
 bool toolbox_root_row(const std::string &id);
 int number_setting_index(const std::string &id);
 unsigned number_setting(unsigned index);
+bool menu_key_on(const std::string &id);
+void set_menu_key(const std::string &id, bool on);
 void save_number_setting(unsigned index, unsigned value);
 unsigned ui_language_provider();
 

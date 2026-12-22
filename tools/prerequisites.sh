@@ -472,12 +472,21 @@ build_service() {
 build_services() {
     local console="$1"
 
-    build_service ftpsrv "$FTPSRV_REPO" "Makefile.$console" "build/$console/ftpsrv-$console.elf" &&
-        build_service klogsrv "$KLOGSRV_REPO" "Makefile.$console" "build/$console/klogsrv-$console.elf" &&
-        build_service websrv "$WEBSRV_REPO" "Makefile.$console" "build/$console/websrv-$console.elf" "" env &&
-        build_service shsrv "$SHSRV_REPO" "Makefile.$console" "build/$console/shsrv-$console.elf" "${SHSRV_LOCAL_DIR-}" env &&
-        build_service rpcsrv "$RPCSRV_REPO" "Makefile.$console" "build/$console/rpcsrv-$console.elf" &&
-        build_service gdbsrv "$GDBSRV_REPO" "Makefile.$console" "build/$console/gdbsrv-$console.elf"
+    if [ "$console" = "ps4" ]; then
+        build_service ftpsrv "$FTPSRV_REPO" "Makefile.ps4" "build/ps4/ftpsrv_nxg-ps4.elf" &&
+            build_service klogsrv "$KLOGSRV_REPO" "Makefile.ps4" "build/ps4/klogsrv_nxg-ps4.elf" &&
+            build_service websrv "$WEBSRV_REPO" "Makefile.ps4" "build/ps4/websrv_nxg-ps4.elf" "" env &&
+            build_service shsrv "$SHSRV_REPO" "Makefile.ps4" "build/ps4/shsrv_nxg-ps4.elf" "${SHSRV_LOCAL_DIR-}" env &&
+            build_service rpcsrv "$RPCSRV_REPO" "Makefile.ps4" "build/ps4/rpcsrv-ps4.elf" &&
+            build_service gdbsrv "$GDBSRV_REPO" "Makefile.ps4" "build/ps4/gdbsrv_nxg-ps4.elf"
+    else
+        build_service ftpsrv "$FTPSRV_REPO" "Makefile.$console" "build/$console/ftpsrv-$console.elf" &&
+            build_service klogsrv "$KLOGSRV_REPO" "Makefile.$console" "build/$console/klogsrv-$console.elf" &&
+            build_service websrv "$WEBSRV_REPO" "Makefile.$console" "build/$console/websrv-$console.elf" "" env &&
+            build_service shsrv "$SHSRV_REPO" "Makefile.$console" "build/$console/shsrv-$console.elf" "${SHSRV_LOCAL_DIR-}" env &&
+            build_service rpcsrv "$RPCSRV_REPO" "Makefile.$console" "build/$console/rpcsrv-$console.elf" &&
+            build_service gdbsrv "$GDBSRV_REPO" "Makefile.$console" "build/$console/gdbsrv-$console.elf"
+    fi
 }
 
 elfldr_make() {
@@ -682,7 +691,7 @@ require_assets() {
 }
 
 prerequisites_ps4() {
-    build_elfldr ps4 build/ps4/elfldr-ps4.bin:elfldr-ps4.bin build/ps4/elfldr-ps4.elf:elfldr-ps4.elf &&
+    build_elfldr ps4 build/ps4/elfldr_nxg-ps4.bin:elfldr-ps4.bin build/ps4/elfldr_nxg-ps4.elf:elfldr-ps4.elf &&
         build_service binldr "$BINLDR_REPO" Makefile.ps4 build/binldr.elf "" arg &&
         build_services ps4 &&
         require_assets elfldr-ps4.bin elfldr-ps4.elf binldr.elf ftpsrv.elf klogsrv.elf websrv.elf shsrv.elf \

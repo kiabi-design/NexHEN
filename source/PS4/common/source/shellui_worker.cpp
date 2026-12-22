@@ -205,12 +205,17 @@ static bool query_logs(uint32_t &pending, int &app) {
 static int guard_set(uint32_t kind, const uint32_t *values, size_t count) {
   struct shellui_set_request request = {SHELLUI_SET_MAGIC, kind, {0}};
 
-  if (count > SHELLUI_COLOR_COUNT)
+  if (count > SHELLUI_SET_VALUES)
     return -1;
 
   memcpy(request.values, values, count * sizeof(uint32_t));
 
   return guard_exchange(&request, sizeof(request), nullptr, 0) < 0 ? -1 : 0;
+}
+
+int shellui_open_ingame_menu(void) {
+  uint32_t command = SHELLUI_OPEN_INGAME_MENU_MAGIC;
+  return guard_exchange(&command, sizeof(command), nullptr, 0) < 0 ? -1 : 0;
 }
 
 void worker_forget(void) {

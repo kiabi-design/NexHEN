@@ -868,3 +868,7 @@ int read_pad_buttons_down() {
 
   return Get_Property<int>(data_class, data.get(), "ButtonsDown");
 }
+
+uint32_t keep(MonoObject *object) {
+  return object ? mono_gchandle_new(object, 1) : 0;
+}

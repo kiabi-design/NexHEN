@@ -161,6 +161,7 @@ void save_settings() {
       api->close_fn(fd);
 
     if (ok) {
+      hen_log(INFO, "[Settings] Saved %s = %s", shellui_settings[i].key, (request & 1) ? "1" : "0");
       if (request & 1)
         __atomic_fetch_or(&api->ui_options, shellui_settings[i].bit,
                           __ATOMIC_RELEASE);
@@ -168,7 +169,7 @@ void save_settings() {
         __atomic_fetch_and(&api->ui_options, ~shellui_settings[i].bit,
                            __ATOMIC_RELEASE);
     } else {
-      hen_log(ERROR, "[Settings] Save failed; returning to daemon settings");
+      hen_log(ERROR, "[Settings] Save failed for %s; status=%u, fd=%d", shellui_settings[i].key, status, fd);
     }
 
     __atomic_store_n(&setting_completed[i], request, __ATOMIC_RELEASE);
@@ -205,12 +206,13 @@ void save_settings() {
       api->close_fn(fd);
 
     if (ok) {
+      hen_log(INFO, "[Settings] Saved integer %s = %u", key, request & 255u);
       __atomic_store_n(i == SHELLUI_FAN_INDEX ? &api->fan_target
                                               : &api->overlay_colors[i],
                        request & 255u, __ATOMIC_RELEASE);
-    } else
-      hen_log(ERROR,
-              "[Settings] Integer save failed; returning to daemon settings");
+    } else {
+      hen_log(ERROR, "[Settings] Integer save failed for %s; status=%u, fd=%d", key, status, fd);
+    }
 
     __atomic_store_n(&integer_completed[i], request, __ATOMIC_RELEASE);
   }
@@ -248,10 +250,10 @@ void save_settings() {
     if (fd >= 0)
       api->close_fn(fd);
 
-    if (ok)
+    if (ok) {
+      hen_log(INFO, "[Settings] Saved number %s = %u", key, code);
       __atomic_store_n(&api->numbers[i], code, __ATOMIC_RELEASE);
-
-    if (!ok)
+    } else
       hen_log(FAIL, "[Settings] %s=%u could not be saved", key, code);
 
     __atomic_store_n(&number_completed[i], order_request, __ATOMIC_RELEASE);

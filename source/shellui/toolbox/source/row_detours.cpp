@@ -130,7 +130,6 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
 
       return;
     }
-
     if (id == "id_remote_play") {
       MonoRoot manager(
           app_singleton("Sce.Vsh.ShellUI.Settings.Core", "UIManager"));
@@ -143,22 +142,18 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
 
       return;
     }
-
     if (queue_package_action(id)) {
       refresh_soon();
       return;
     }
-
     if (queue_toolbox_action(id)) {
       if (id == "id_clear_pkg_queue")
         refresh_soon();
 
       return;
     }
-
     if (queue_cheat_action(id, get_property_value(element, "Value")))
       return;
-
     if (queue_payload_action(id, get_property_value(element, "Value")))
       return;
 
@@ -168,7 +163,6 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
 
       return;
     }
-
     if (uint64_t bit = setting_bit(id)) {
       std::string value = get_property_value(element, "Value");
 
@@ -177,7 +171,14 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
 
       return;
     }
+    if (menu_input::key_bit(id)) {
+      std::string value = get_property_value(element, "Value");
 
+      if (value == "0" || value == "1")
+        set_menu_key(id, value == "1");
+
+      return;
+    }
     if (is_toolbox_placeholder(id))
       return;
   }
@@ -221,13 +222,16 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
 
         release_handle(&overlay_list_elements[i]);
         overlay_list_elements[i] = mono_gchandle_new(element, 0);
-        set_overlay_list_value(element, OverlayListId(i));
+        break;
       }
+    } else if (menu_input::key_bit(id)) {
+      set_property_value(
+          element, "Value",
+          mono_string_new(Root_Domain, menu_key_on(id) ? "1" : "0"));
     } else if (is_toolbox_placeholder(id)) {
       Set_Property(mono_object_get_class(element), element, "Enabled", false);
     }
   }
-
   original<void (*)(MonoObject *, MonoObject *, MonoObject *)>(
       settings_create_hook)(instance, element, event);
 
@@ -478,6 +482,10 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
   } else if (id == "id_config_overlay_colors") {
   } else if (id.starts_with("id_config_overlay_")) {
     ipc_send(SET_SETTING, {overlay_config_key(id)});
+  } else if (menu_input::key_bit(id)) {
+    set_menu_key(id, value == "1");
+  } else if (id == "id_config_ingame_menu_enable") {
+    ipc_send(SET_SETTING, {"menu.enabled", value == "1"});
   } else if (id == "id_config_home_screen_dev_panel") {
     ipc_send(SET_SETTING, {"home_screen.dev_panel"});
   } else if (id == "id_config_disc_close_player") {
@@ -626,6 +634,10 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
     list_val = (int)number_setting(number);
   else if (const OverlayList *list = overlay_list(id))
     list_val = (int)list->choice(overlay_settings().options);
+  else if (menu_input::key_bit(id))
+    enabled = menu_key_on(id);
+  else if (id == "id_config_ingame_menu_enable")
+    enabled = config_enabled("menu.enabled");
   else if (id.starts_with("id_config_overlay_"))
     enabled = config_enabled(overlay_config_key(id));
   else if (id == "id_config_home_screen_dev_panel")
@@ -699,7 +711,9 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
        id.starts_with("id_config_mounts_") ||
        id.starts_with("id_config_disc_") ||
        id.starts_with("id_config_shortcuts_") ||
-       id.starts_with("id_config_home_screen_"))) {
+       id.starts_with("id_config_home_screen_") ||
+       id.starts_with("id_config_ingame_key_") ||
+       id == "id_config_ingame_menu_enable")) {
     if (list_val != -1)
       s_MonoText =
           mono_string_new(Root_Domain, std::to_string(list_val).c_str());

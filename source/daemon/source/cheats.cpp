@@ -568,9 +568,26 @@ int reload_cheats() {
   if (loaded_tid.empty())
     return 0;
 
+  // GoldHEN keeps each format in its own folder; loose files work too
   std::vector<std::string> names;
+  std::map<std::string, std::string> folders;
+  bool found = false;
 
-  if (!list_dir(CHEATS_DIRECTORY, names)) {
+  for (const char *folder : {"", "json/", "shn/", "mc4/"}) {
+    const std::string directory = std::string(CHEATS_DIRECTORY) + folder;
+    std::vector<std::string> listed;
+
+    if (!list_dir(directory.c_str(), listed))
+      continue;
+
+    found = true;
+
+    for (const std::string &name : listed)
+      if (folders.emplace(name, directory).second)
+        names.push_back(name);
+  }
+
+  if (!found) {
     hen_log(WARN, "[Cheats] No cheats directory at %s", CHEATS_DIRECTORY);
     return 0;
   }
@@ -604,7 +621,7 @@ int reload_cheats() {
   std::vector<candidate> usable;
 
   for (const std::string &name : files) {
-    std::string text = read_text_file(std::string(CHEATS_DIRECTORY) + name);
+    std::string text = read_text_file(folders[name] + name);
 
     if (text.empty()) {
       hen_log(WARN, "[Cheats] %s is empty or unreadable", name.c_str());
@@ -1152,7 +1169,12 @@ static int fetch_from(const std::string &raw, const std::string &tid,
         continue;
 
       std::string url = raw + source.directory + "/" + name;
+#ifdef __ORBIS__
+      std::string target =
+          std::string(CHEATS_DIRECTORY) + source.directory + "/" + name;
+#else
       std::string target = std::string(CHEATS_DIRECTORY) + name;
+#endif
 
       if (downloader.fetch(url.c_str(), target.c_str())) {
         misses = 0;
@@ -1204,7 +1226,15 @@ static void *cheat_download_thread(void *) {
     return nullptr;
   }
 
+#ifdef __ORBIS__
+  mkdir(GOLDHEN_DIRECTORY, 0777);
+  mkdir(CHEATS_DIRECTORY, 0777);
+
+  for (const auto &source : cheat_indexes)
+    mkdir((std::string(CHEATS_DIRECTORY) + source.directory).c_str(), 0777);
+#else
   mkdir(HEN_DIRECTORY "cheats", 0777);
+#endif
 
   int taken = fetch_cheats(cheat_repos[source].repo, tid, everything);
 

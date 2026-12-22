@@ -87,6 +87,9 @@ static std::map<std::string, std::string> plugin_catalogue() {
   std::map<std::string, std::string> catalogue;
   bool elf;
 
+#ifdef __ORBIS__
+  mkdir(GOLDHEN_DIRECTORY, 0777);
+#endif
   mkdir(PLUGIN_DIR, 0777);
 
   std::vector<std::string> names;
@@ -97,6 +100,8 @@ static std::map<std::string, std::string> plugin_catalogue() {
     if (plugin_extension(name, elf) && usable_plugin(PLUGIN_DIR + name))
       catalogue[name] = PLUGIN_DIR + name;
 
+#ifdef __PROSPERO__
+  // PS4 takes plugins from the GoldHEN folder only
   for (const std::string &path : found_plugins()) {
     const std::string name = base_name(path);
 
@@ -104,6 +109,7 @@ static std::map<std::string, std::string> plugin_catalogue() {
         usable_plugin(path))
       catalogue[name] = path;
   }
+#endif
 
   while (catalogue.size() > plugin_limit)
     catalogue.erase(std::prev(catalogue.end()));

@@ -38,6 +38,7 @@ along with this program; see the file COPYING. If not, see
 #include "nav_patch.h"
 #include "overlay.h"
 #include "ui.h"
+#include "ingame_menu.h"
 
 #include <cmath>
 #include <sys/syscall.h>
@@ -59,6 +60,7 @@ void on_render_detour(MonoObject *instance) {
       refresh_quick_menu(true);
       remove_info_panel();
       remove_game_overlay();
+      ingame_menu_close();
       restore_version_string();
 
       for (auto &handle : payload_elements)
@@ -83,6 +85,7 @@ void on_render_detour(MonoObject *instance) {
 
     sync_slider_rows();
     handle_pad_buttons();
+    ingame_menu_frame();
     run_shortcut();
     sync_footer_hints();
     sync_debug_row();
@@ -366,6 +369,8 @@ void on_render_detour(MonoObject *Instance) {
 
   if (!Game)
     return OnRender_orig(Instance);
+
+  ingame_menu_frame();
 
   run_pending_app_reloads();
 

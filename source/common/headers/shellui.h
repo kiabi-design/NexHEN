@@ -26,6 +26,7 @@ along with this program; see the file COPYING. If not, see
 #include "globals.h"
 #include "hooks.h"
 #include "i18n.h"
+#include "menu_input.h"
 
 #define SHELLUI_OPTION_OVERLAY 1u
 #define SHELLUI_OPTION_TITLE_IDS 2u
@@ -64,7 +65,11 @@ along with this program; see the file COPYING. If not, see
 #define SHELLUI_NUMBER_DEBUG_WARNED 7u
 #define SHELLUI_NUMBER_TTL_MODE 8u
 #define SHELLUI_NUMBER_LANGUAGE 9u
-#define SHELLUI_NUMBER_COUNT 10u
+#define SHELLUI_NUMBER_MENU_PRESET 10u
+#define SHELLUI_NUMBER_MENU_HOTKEY 11u
+#define SHELLUI_NUMBER_MENU_HOLD 12u
+#define SHELLUI_NUMBER_COUNT 13u
+#define SHELLUI_SET_VALUES 16u
 #define TTL_MODE_OFF 0u
 #define TTL_MODE_65 1u
 #define TTL_MODE_64 2u
@@ -102,6 +107,8 @@ along with this program; see the file COPYING. If not, see
 #define SHELLUI_OPTION_FPS_MIN (1ull << 35)
 #define SHELLUI_OPTION_FPS_AVERAGE (1ull << 36)
 #define SHELLUI_OPTION_UPTIME (1ull << 37)
+#define SHELLUI_OPTION_INGAME_MENU (1ull << 38)
+#define SHELLUI_OPTION_INGAME_BLOCK (1ull << 39)
 
 #ifdef __cplusplus
 
@@ -161,6 +168,10 @@ inline constexpr ShellUISetting shellui_settings[] = {
     {SHELLUI_OPTION_DISC_CLOSE, "disc.close_player",
      "id_config_disc_close_player"},
     {SHELLUI_OPTION_DISC_EJECT, "disc.eject", "id_config_disc_eject"},
+    {SHELLUI_OPTION_INGAME_MENU, "menu.enabled",
+     "id_config_ingame_menu_enable"},
+    {SHELLUI_OPTION_INGAME_BLOCK, "menu.swallow_input",
+     "id_config_ingame_menu_swallow"},
 };
 
 inline constexpr unsigned SHELLUI_SETTING_COUNT =
@@ -213,6 +224,10 @@ inline constexpr ShellUINumber shellui_numbers[] = {
     {"debug.warned", "", 1},
     {"network.ttl_mode", "id_config_network_ttl", TTL_MODE_CUSTOM},
     {"language", "id_config_language", LANGUAGE_COUNT - 1},
+    {"menu.preset", "id_config_ingame_menu_preset", menu_input::kPresetCustom},
+    {"menu.hotkey", "", menu_input::kHotkeyMaxValue},
+    {"menu.hold_time", "id_config_ingame_menu_hold",
+     menu_input::kHoldMaxSeconds},
 };
 
 static_assert(sizeof(shellui_numbers) / sizeof(shellui_numbers[0]) ==
@@ -233,6 +248,7 @@ static_assert(sizeof(shellui_numbers) / sizeof(shellui_numbers[0]) ==
 #define SHELLUI_LOGS_READ_MAGIC 0x4e585352u
 #define SHELLUI_FPS_MAGIC 0x4e585346u
 #define SHELLUI_SET_MAGIC 0x4e585345u
+#define SHELLUI_OPEN_INGAME_MENU_MAGIC 0x4e58534fu
 #define SHELLUI_SET_OPTIONS 1u
 #define SHELLUI_SET_COLORS 2u
 #define SHELLUI_SET_FAN 3u
@@ -338,8 +354,14 @@ struct shellui_fps_request {
 struct shellui_set_request {
   uint32_t magic;
   uint32_t kind;
-  uint32_t values[SHELLUI_COLOR_COUNT];
+  uint32_t values[SHELLUI_SET_VALUES];
 };
+
+#ifdef __cplusplus
+static_assert(SHELLUI_NUMBER_COUNT <= SHELLUI_SET_VALUES &&
+                  SHELLUI_COLOR_COUNT <= SHELLUI_SET_VALUES,
+              "ShellUI set packet ABI");
+#endif
 
 int worker_start(pid_t pid, uint8_t *elf, size_t elf_size);
 int worker_stop(pid_t pid, uintptr_t context);

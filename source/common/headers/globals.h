@@ -85,10 +85,17 @@ static inline void hen_tmp_prepare() {
 #define ASSETS_DIR HEN_DIRECTORY "assets/"
 #define ICONS_DIR ASSETS_DIR "icons/"
 
+#ifdef __ORBIS__
+// Cheats and plugins are shared with GoldHEN
+#define GOLDHEN_DIRECTORY DATA_DIR "GoldHEN/"
+#define CHEATS_DIRECTORY GOLDHEN_DIRECTORY "cheats/"
+#define PLUGIN_DIR GOLDHEN_DIRECTORY "plugins/"
+#else
 #define CHEATS_DIRECTORY HEN_DIRECTORY "cheat/"
+#define PLUGIN_DIR HEN_DIRECTORY "plugin/"
+#endif
 #define PAYLOAD_DIR HEN_DIRECTORY "payloads/"
 #define PKGS_DIR HEN_DIRECTORY "pkg/"
-#define PLUGIN_DIR HEN_DIRECTORY "plugin/"
 
 #define DISC_PASS_MARKER HEN_TMP "nexhen-disc-pass"
 #define CLOCK_MARKER HEN_TMP "nexhen-clock"
