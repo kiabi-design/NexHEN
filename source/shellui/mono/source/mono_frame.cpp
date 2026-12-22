@@ -45,141 +45,6 @@ along with this program; see the file COPYING. If not, see
 
 #ifdef __ORBIS__
 
-// Convert PUI button values to SCE_PAD button values
-// PUI (PlayStation UI) uses a different button bit layout than standard SCE_PAD
-static uint32_t pui_to_sce_pad_buttons(uint32_t pui_buttons) {
-    uint32_t sce_buttons = 0;
-
-    // Known mappings from pages.cpp usage:
-    // PUI: Square=0x10, Triangle=0x20, L1=0x400, R1=0x800
-    // SCE_PAD: Square=0x8000, Triangle=0x1000, L1=0x400, R1=0x800
-
-    // L1 and R1 match
-    if (pui_buttons & 0x400) sce_buttons |= 0x00000400; // L1
-    if (pui_buttons & 0x800) sce_buttons |= 0x00000800; // R1
-
-    // Face buttons (different bit positions)
-    if (pui_buttons & 0x10) sce_buttons |= 0x00008000; // Square
-    if (pui_buttons & 0x20) sce_buttons |= 0x00001000; // Triangle
-
-    // Inferred mappings for other buttons (based on typical PUI layout):
-    // PUI bits 0-3: Select, L3, R3, Start (speculative)
-    if (pui_buttons & 0x01) sce_buttons |= 0x00000001; // Select
-    if (pui_buttons & 0x02) sce_buttons |= 0x00000002; // L3 (matches SCE_PAD)
-    if (pui_buttons & 0x04) sce_buttons |= 0x00000004; // R3 (matches SCE_PAD)
-    if (pui_buttons & 0x08) sce_buttons |= 0x00000008; // Start/Options
-
-    // PUI bits 4-7: Square, Triangle, Cross, Circle (speculative)
-    if (pui_buttons & 0x40) sce_buttons |= 0x00004000; // Cross
-    if (pui_buttons & 0x80) sce_buttons |= 0x00002000; // Circle
-
-    // PUI bits 8-9: L2, R2 (speculative, may match SCE_PAD)
-    if (pui_buttons & 0x100) sce_buttons |= 0x00000100; // L2
-    if (pui_buttons & 0x200) sce_buttons |= 0x00000200; // R2
-
-    // PUI bits 12-15: PS, Touchpad, etc. (speculative)
-    if (pui_buttons & 0x1000) sce_buttons |= 0x00010000; // PS
-    if (pui_buttons & 0x2000) sce_buttons |= 0x00020000; // Touchpad
-
-    // D-pad (speculative - PUI may use bits 0-3 or separate bits)
-    // If PUI uses bits 0-3 for D-pad, they conflict with Select/L3/R3/Start
-    // Common layout: Up=0x0010, Right=0x0020, Down=0x0040, Left=0x0080 in SCE_PAD
-    // We can't reliably map without knowing PUI's exact layout
-
-    return sce_buttons;
-}
-
-// In-game menu trigger handling
-static void handle_ingame_menu_trigger() {
-  static bool initialized = false;
-  static bool menu_enabled = true;
-  static int menu_hotkey = 6;        // L3 + R3 = 0x0006
-  static int menu_hold_ms = 3000;
-  static int menu_preset = 0;
-  static uint32_t prev_buttons = 0;
-  static int hold_frame_count = 0;
-  static int config_reload_frame = 0;
-
-  if (!initialized) {
-    config_map cfg = read_config();
-    menu_enabled = config_flag(cfg, "menu.enabled");
-    menu_hotkey = config_number(cfg, "menu.hotkey", 6);
-    menu_hold_ms = config_number(cfg, "menu.hold_ms", 3000);
-    menu_preset = config_number(cfg, "menu.preset", 0);
-    initialized = true;
-  }
-
-  // Reload config periodically (every 60 frames ~ 1 second) to pick up runtime changes
-  if (++config_reload_frame >= 60) {
-    config_reload_frame = 0;
-    config_map cfg = read_config();
-    menu_enabled = config_flag(cfg, "menu.enabled");
-    menu_hotkey = config_number(cfg, "menu.hotkey", 6);
-    menu_hold_ms = config_number(cfg, "menu.hold_ms", 3000);
-    menu_preset = config_number(cfg, "menu.preset", 0);
-  }
-
-  if (!menu_enabled)
-    return;
-
-  uint32_t buttons = read_pad_buttons_down();
-
-  // If menu is open, handle menu navigation
-  if (ingame_menu_is_open()) {
-    // Convert PUI buttons to SCE_PAD buttons for ingame_menu_handle_pad
-    uint32_t sce_buttons = pui_to_sce_pad_buttons(buttons);
-    uint32_t sce_prev_buttons = pui_to_sce_pad_buttons(prev_buttons);
-
-    // Call ingame_menu_handle_pad to handle navigation (tabs, toggles, close)
-    // This returns true if input was consumed by the menu
-    bool consumed = ingame_menu_handle_pad(sce_buttons, sce_prev_buttons);
-
-    // If input was consumed and swallow_input is enabled, we could swallow here
-    // Note: Proper kernel-level swallowing requires daemon pad_hooks integration
-    (void)consumed; // Suppress unused warning for now
-
-    prev_buttons = buttons;
-    return;
-  }
-
-  // Menu is closed - check for hotkey trigger
-  // Convert PUI buttons to SCE_PAD for hotkey check (config hotkey is in SCE_PAD format)
-  uint32_t sce_buttons = pui_to_sce_pad_buttons(buttons);
-  uint32_t sce_prev_buttons = pui_to_sce_pad_buttons(prev_buttons);
-
-  // Check if the configured hotkey combo is currently pressed
-  bool combo_pressed = (sce_buttons & menu_hotkey) == menu_hotkey;
-
-  // For tap preset (preset 1), trigger on press (not hold)
-  // For hold presets (0, 2, 3), trigger after hold_ms
-  bool trigger = false;
-
-  if (menu_preset == 1) { // PRESET_L3_R3_TAP
-    // Tap: trigger on rising edge (just pressed)
-    trigger = combo_pressed && !(sce_prev_buttons & menu_hotkey);
-  } else {
-    // Hold: trigger after hold_ms
-    if (combo_pressed) {
-      // Combo is being held
-      hold_frame_count++;
-      int hold_frames = (menu_hold_ms + 15) / 16; // ~16ms per frame at 60fps
-      if (hold_frame_count >= hold_frames) {
-        trigger = true;
-      }
-    } else {
-      // Combo released
-      hold_frame_count = 0;
-    }
-  }
-
-  if (trigger) {
-    ingame_menu_open();
-    hen_log(INFO, "[InGameMenu] Triggered by button combo 0x%04x (preset %d)", menu_hotkey, menu_preset);
-  }
-
-  prev_buttons = buttons;
-}
-
 void on_render_detour(MonoObject *instance) {
   MonoHookScope active;
 
@@ -195,6 +60,7 @@ void on_render_detour(MonoObject *instance) {
       refresh_quick_menu(true);
       remove_info_panel();
       remove_game_overlay();
+      ingame_menu_close();
       restore_version_string();
 
       for (auto &handle : payload_elements)
@@ -219,7 +85,7 @@ void on_render_detour(MonoObject *instance) {
 
     sync_slider_rows();
     handle_pad_buttons();
-    handle_ingame_menu_trigger();
+    ingame_menu_frame();
     run_shortcut();
     sync_footer_hints();
     sync_debug_row();
@@ -503,6 +369,8 @@ void on_render_detour(MonoObject *Instance) {
 
   if (!Game)
     return OnRender_orig(Instance);
+
+  ingame_menu_frame();
 
   run_pending_app_reloads();
 

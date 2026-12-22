@@ -117,7 +117,6 @@ void *shellui_worker(void *argument) {
   bool welcome_pending = first_load_since_boot();
 
   install_mono_hooks();
-  ingame_menu_init();
   c->ready = 3;
 
   unsigned failures = 0;
@@ -261,10 +260,7 @@ void *shellui_worker(void *argument) {
           return 0;
         }
       } else if (command == SHELLUI_OPEN_INGAME_MENU_MAGIC) {
-        // Open the in-game menu
-        extern void ingame_menu_open(void);
-        ingame_menu_open();
-        hen_log(INFO, "[ShellUI] In-game menu opened via daemon command");
+        ingame_menu_request_open();
       }
     }
 

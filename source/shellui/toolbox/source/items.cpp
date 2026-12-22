@@ -97,6 +97,7 @@ bool is_toolbox_placeholder(const std::string &id) {
   for (const ToolboxItem &item : toolbox_items)
     if (id == item.id)
       return !setting_bit(id) && !is_overlay_choice(id) &&
+             !menu_input::key_bit(id) &&
              id != "id_config_fan_reset" && id != "id_remote_play" &&
              toolbox_command(id) < 0 && strcmp(item.type, "setting_list") &&
              strcmp(item.type, "link") && strcmp(item.type, "message") &&

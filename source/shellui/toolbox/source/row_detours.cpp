@@ -38,7 +38,6 @@ along with this program; see the file COPYING. If not, see
 #include "nav_patch.h"
 #include "overlay.h"
 #include "ui.h"
-#include "../../../daemon/headers/pad_hooks.h"
 
 #include <cmath>
 #include <sys/syscall.h>
@@ -172,148 +171,12 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
 
       return;
     }
-    // In-Game Menu settings
-    if (id == "id_config_ingame_menu_enable") {
+    if (menu_input::key_bit(id)) {
       std::string value = get_property_value(element, "Value");
-      if (value == "0" || value == "1") {
-        std::string resp;
-        if (ipc_send(SET_SETTING, {"menu.enabled", value == "1"}, &resp))
-          hen_log(INFO, "[Settings] menu.enabled=%s -> %s", value.c_str(), resp.c_str());
-        else
-          hen_log(WARN, "[Settings] menu.enabled=%s IPC failed", value.c_str());
-      }
-      return;
-    }
-    if (id == "id_config_ingame_menu_swallow") {
-      std::string value = get_property_value(element, "Value");
-      if (value == "0" || value == "1") {
-        std::string resp;
-        if (ipc_send(SET_SETTING, {"menu.swallow_input", value == "1"}, &resp))
-          hen_log(INFO, "[Settings] menu.swallow_input=%s -> %s", value.c_str(), resp.c_str());
-        else
-          hen_log(WARN, "[Settings] menu.swallow_input=%s IPC failed", value.c_str());
-      }
-      return;
-    }
-    if (id == "id_config_ingame_menu_preset") {
-      std::string value = get_property_value(element, "Value");
-      if (!value.empty() && value.size() <= 1 && value[0] >= '0' && value[0] <= '4') {
-        int32_t preset = (int32_t)(value[0] - '0');
-        std::string resp;
-        if (ipc_send(SET_SETTING, {"menu.preset", preset}, &resp))
-          hen_log(INFO, "[Settings] menu.preset=%d -> %s", preset, resp.c_str());
-        else
-          hen_log(WARN, "[Settings] menu.preset=%d IPC failed", preset);
-      }
-      return;
-    }
-    // Preset list item handlers
-    if (id == "id_config_ingame_menu_preset_l3r3_hold") {
-      std::string resp;
-      if (ipc_send(SET_SETTING, {"menu.preset", (int32_t)PAD_HOTKEY_L3_R3_HOLD}, &resp))
-        hen_log(INFO, "[Settings] menu.preset=L3+R3_HOLD -> %s", resp.c_str());
-      else
-        hen_log(WARN, "[Settings] menu.preset=L3+R3_HOLD IPC failed");
-      return;
-    }
-    if (id == "id_config_ingame_menu_preset_l3r3_tap") {
-      std::string resp;
-      if (ipc_send(SET_SETTING, {"menu.preset", (int32_t)PAD_HOTKEY_L3_R3_TAP}, &resp))
-        hen_log(INFO, "[Settings] menu.preset=L3+R3_TAP -> %s", resp.c_str());
-      else
-        hen_log(WARN, "[Settings] menu.preset=L3+R3_TAP IPC failed");
-      return;
-    }
-    if (id == "id_config_ingame_menu_preset_l1r1_hold") {
-      std::string resp;
-      if (ipc_send(SET_SETTING, {"menu.preset", (int32_t)PAD_HOTKEY_L1_R1_HOLD}, &resp))
-        hen_log(INFO, "[Settings] menu.preset=L1+R1_HOLD -> %s", resp.c_str());
-      else
-        hen_log(WARN, "[Settings] menu.preset=L1+R1_HOLD IPC failed");
-      return;
-    }
-    if (id == "id_config_ingame_menu_preset_l2r2_hold") {
-      std::string resp;
-      if (ipc_send(SET_SETTING, {"menu.preset", (int32_t)PAD_HOTKEY_L2_R2_HOLD}, &resp))
-        hen_log(INFO, "[Settings] menu.preset=L2+R2_HOLD -> %s", resp.c_str());
-      else
-        hen_log(WARN, "[Settings] menu.preset=L2+R2_HOLD IPC failed");
-      return;
-    }
-    if (id == "id_config_ingame_menu_preset_custom") {
-      std::string resp;
-      if (ipc_send(SET_SETTING, {"menu.preset", (int32_t)PAD_HOTKEY_CUSTOM}, &resp))
-        hen_log(INFO, "[Settings] menu.preset=CUSTOM -> %s", resp.c_str());
-      else
-        hen_log(WARN, "[Settings] menu.preset=CUSTOM IPC failed");
-      return;
-    }
-    if (id == "id_config_ingame_menu_custom_hotkey") {
-      // Cycle through common button combinations
-      static const uint32_t hotkey_combos[] = {
-        0x00000006,  // L3 + R3
-        0x00000C00,  // L1 + R1
-        0x00000300,  // L2 + R2
-        0x00000500,  // L1 + L2
-        0x00000A00,  // R1 + R2
-        0x00000402,  // L3 + L1
-        0x00000804,  // R3 + R1
-        0x00000802,  // L3 + R1
-        0x00000404,  // R3 + L1
-        0x0000C000,  // Cross + Circle
-      };
-      static const char *hotkey_names[] = {
-        "L3 + R3",
-        "L1 + R1",
-        "L2 + R2",
-        "L1 + L2",
-        "R1 + R2",
-        "L3 + L1",
-        "R3 + R1",
-        "L3 + R1",
-        "R3 + L1",
-        "Cross + Circle",
-      };
-      static const int num_combos = sizeof(hotkey_combos) / sizeof(hotkey_combos[0]);
 
-      std::string value = get_property_value(element, "Value");
-      uint32_t current = value.empty() ? 0x00000006 : (uint32_t)strtoul(value.c_str(), nullptr, 16);
+      if (value == "0" || value == "1")
+        set_menu_key(id, value == "1");
 
-      int next_idx = 0;
-      for (int i = 0; i < num_combos; i++) {
-        if (hotkey_combos[i] == current) {
-          next_idx = (i + 1) % num_combos;
-          break;
-        }
-      }
-
-      uint32_t next = hotkey_combos[next_idx];
-      char buf[16];
-      snprintf(buf, sizeof(buf), "0x%08x", next);
-      set_property_value(element, "Value", mono_string_new(Root_Domain, buf));
-      std::string resp;
-      if (ipc_send(SET_SETTING, {"menu.hotkey", (int32_t)next}, &resp))
-        hen_log(INFO, "[Settings] menu.hotkey=%s (%s) -> %s", buf, hotkey_names[next_idx], resp.c_str());
-      else
-        hen_log(WARN, "[Settings] menu.hotkey=%s IPC failed", buf);
-      return;
-    }
-    if (id == "id_config_ingame_menu_hold_ms") {
-      // Cycle through common hold times: 1000, 2000, 3000, 4000, 5000
-      static const int hold_times[] = {1000, 2000, 3000, 4000, 5000};
-      std::string value = get_property_value(element, "Value");
-      int current = value.empty() ? 3000 : atoi(value.c_str());
-      int next = 1000; // Default to first if not found
-      for (int i = 0; i < 5; i++) {
-        if (hold_times[i] > current) { next = hold_times[i]; break; }
-        if (i == 4) next = hold_times[0]; // Wrap around
-      }
-      set_property_value(element, "Value", mono_string_new(Root_Domain, std::to_string(next).c_str()));
-      std::string resp;
-      if (ipc_send(SET_SETTING, {"menu.hold_ms", next}, &resp))
-        hen_log(INFO, "[Settings] menu.hold_ms=%d -> %s", next, resp.c_str());
-      else
-        hen_log(WARN, "[Settings] menu.hold_ms=%d IPC failed", next);
       return;
     }
     if (is_toolbox_placeholder(id))
@@ -358,30 +221,13 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
           continue;
 
         release_handle(&overlay_list_elements[i]);
+        overlay_list_elements[i] = mono_gchandle_new(element, 0);
+        break;
       }
-    } else if (id == "id_config_ingame_menu_enable") {
-      config_map values = read_config();
-      bool enabled = config_flag(values, "menu.enabled");
-      set_property_value(element, "Value", mono_string_new(Root_Domain, enabled ? "1" : "0"));
-    } else if (id == "id_config_ingame_menu_swallow") {
-      config_map values = read_config();
-      bool enabled = config_flag(values, "menu.swallow_input");
-      set_property_value(element, "Value", mono_string_new(Root_Domain, enabled ? "1" : "0"));
-    } else if (id == "id_config_ingame_menu_preset") {
-      config_map values = read_config();
-      int preset = config_number(values, "menu.preset", 0);
-      char val[2] = {char('0' + preset), 0};
-      set_property_value(element, "Value", mono_string_new(Root_Domain, val));
-    } else if (id == "id_config_ingame_menu_hold_ms") {
-      config_map values = read_config();
-      int hold_ms = config_number(values, "menu.hold_ms", 3000);
-      set_property_value(element, "Value", mono_string_new(Root_Domain, std::to_string(hold_ms).c_str()));
-    } else if (id == "id_config_ingame_menu_custom_hotkey") {
-      config_map values = read_config();
-      uint32_t hotkey = config_number(values, "menu.hotkey", 0x00000006);
-      char buf[16];
-      snprintf(buf, sizeof(buf), "0x%08x", hotkey);
-      set_property_value(element, "Value", mono_string_new(Root_Domain, buf));
+    } else if (menu_input::key_bit(id)) {
+      set_property_value(
+          element, "Value",
+          mono_string_new(Root_Domain, menu_key_on(id) ? "1" : "0"));
     } else if (is_toolbox_placeholder(id)) {
       Set_Property(mono_object_get_class(element), element, "Enabled", false);
     }
@@ -413,6 +259,7 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
         release_handle(slot);
         *slot = mono_gchandle_new_weakref(element, 0);
       }
+    }
 
     if (is_overlay_choice(id) && overlay_integer_index(id) < 0)
       set_overlay_list_value(element, id.c_str());
@@ -425,6 +272,7 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
       if (page.get() && get_property_value(page.get(), "Title") != title)
         set_property_value(page.get(), "Title",
                            mono_string_new(Root_Domain, title.c_str()));
+    }
 
     if (payload_toggle_value(id, enabled)) {
       set_property_value(element, "Value",
@@ -448,8 +296,6 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
         release_handle(slot);
         *slot = mono_gchandle_new(element, 0);
       }
-    }
-    }
     }
   }
 }
@@ -555,6 +401,7 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
 
       ipc_send(INSTALL_PKG, {pkg.full_path});
       break;
+    }
   } else if (id.starts_with(kQueuePrefix)) {
     for (const pkg_file_ident &row : pkg_queue_rows) {
       if (row.ident != id)
@@ -562,6 +409,7 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
 
       ipc_send(INSTALL_PKG, {row.full_path});
       break;
+    }
   } else if (id.starts_with("id_config_services_")) {
     ipc_send(SET_SETTING, {"services." + service_suffix(id), value == "1"});
   } else if (id == std::string(kFolderPickPrefix) + "new") {
@@ -615,6 +463,7 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     } else {
       ipc_send(SET_SETTING, {"fan.target", (int32_t)stock});
       notify("Fan target reset to %d C", stock);
+    }
   } else if (int number = number_setting_index(id); number >= 0) {
     save_number_setting(number, list_choice(value));
 
@@ -633,6 +482,10 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
   } else if (id == "id_config_overlay_colors") {
   } else if (id.starts_with("id_config_overlay_")) {
     ipc_send(SET_SETTING, {overlay_config_key(id)});
+  } else if (menu_input::key_bit(id)) {
+    set_menu_key(id, value == "1");
+  } else if (id == "id_config_ingame_menu_enable") {
+    ipc_send(SET_SETTING, {"menu.enabled", value == "1"});
   } else if (id == "id_config_home_screen_dev_panel") {
     ipc_send(SET_SETTING, {"home_screen.dev_panel"});
   } else if (id == "id_config_disc_close_player") {
@@ -661,6 +514,7 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
 
       ipc_send(SET_PLUGIN, {-1, row.file, !on, row.full_path});
       break;
+    }
   } else if (id.starts_with(kPayloadPrefix) ||
              id.starts_with(kAutoPayloadPrefix) ||
              id.starts_with(kPluginPrefix)) {
@@ -702,6 +556,7 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
           }
         }
       }
+    }
   }
 
   return OnPress_orig(Instance, element, e);
@@ -738,18 +593,21 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
     if (!Legacy_assembly) {
       hen_log(ERROR, "[Version] Could not open the assembly");
       return OnPreCreate_orig(Instance, element);
+    }
 
     MonoImage *leg_img = mono_assembly_get_image(Legacy_assembly);
 
     if (!leg_img) {
       hen_log(ERROR, "[Version] Could not get the assembly image");
       return OnPreCreate_orig(Instance, element);
+    }
 
     MonoClass *klass = mono_class_from_name(leg_img, UI3_dec, "SettingElement");
 
     if (!klass) {
       hen_log(ERROR, "[Version] Could not find the settings class");
       return OnPreCreate_orig(Instance, element);
+    }
 
     MonoProperty *s_Property =
         mono_class_get_property_from_name(klass, "Value");
@@ -757,12 +615,14 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
     if (s_Property == NULL) {
       hen_log(ERROR, "[Version] Could not find the version property");
       return OnPreCreate_orig(Instance, element);
+    }
 
     set_value_method = mono_property_get_set_method(s_Property);
 
     if (set_value_method == NULL) {
       hen_log(ERROR, "[Version] Could not find the version setter");
       return OnPreCreate_orig(Instance, element);
+    }
   }
 
   bool enabled = false;
@@ -774,6 +634,10 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
     list_val = (int)number_setting(number);
   else if (const OverlayList *list = overlay_list(id))
     list_val = (int)list->choice(overlay_settings().options);
+  else if (menu_input::key_bit(id))
+    enabled = menu_key_on(id);
+  else if (id == "id_config_ingame_menu_enable")
+    enabled = config_enabled("menu.enabled");
   else if (id.starts_with("id_config_overlay_"))
     enabled = config_enabled(overlay_config_key(id));
   else if (id == "id_config_home_screen_dev_panel")
@@ -803,6 +667,7 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
       enabled = std::find(titles.begin(), titles.end(), row.full_path) !=
                 titles.end();
       break;
+    }
   }
 
   if (!xml_files.empty()) {
@@ -835,6 +700,7 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
           }
         }
       }
+    }
   }
 
   if (id != "id_config_overlay_colors" &&
@@ -845,7 +711,9 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
        id.starts_with("id_config_mounts_") ||
        id.starts_with("id_config_disc_") ||
        id.starts_with("id_config_shortcuts_") ||
-       id.starts_with("id_config_home_screen_"))) {
+       id.starts_with("id_config_home_screen_") ||
+       id.starts_with("id_config_ingame_key_") ||
+       id == "id_config_ingame_menu_enable")) {
     if (list_val != -1)
       s_MonoText =
           mono_string_new(Root_Domain, std::to_string(list_val).c_str());

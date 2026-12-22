@@ -207,3 +207,20 @@ bool apply_overlay_choice(const std::string &id, const std::string &value) {
 }
 
 #endif
+
+bool menu_key_on(const std::string &id) {
+  return number_setting(SHELLUI_NUMBER_MENU_HOTKEY) & menu_input::key_bit(id);
+}
+
+// Changing a button also selects the Custom preset, so it takes effect at once.
+void set_menu_key(const std::string &id, bool on) {
+  const uint32_t bit = menu_input::key_bit(id);
+  uint32_t mask = number_setting(SHELLUI_NUMBER_MENU_HOTKEY);
+
+  mask = on ? mask | bit : mask & ~bit;
+
+  save_number_setting(SHELLUI_NUMBER_MENU_HOTKEY, mask);
+
+  if (number_setting(SHELLUI_NUMBER_MENU_PRESET) != menu_input::kPresetCustom)
+    save_number_setting(SHELLUI_NUMBER_MENU_PRESET, menu_input::kPresetCustom);
+}

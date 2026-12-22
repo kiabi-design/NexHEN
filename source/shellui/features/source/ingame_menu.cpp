@@ -17,595 +17,546 @@ along with this program; see the file COPYING. If not, see
 */
 
 #include "config.h"
+#include "i18n.h"
 #include "ipc.h"
 #include "log.h"
 #include "sdk_defs.h"
 #include "shellui.h"
-#include "i18n.h"
 #include "system_includes.h"
 
 #include "mono_defs.h"
 #include "mono_funcs.h"
+#include "mono_helpers.h"
 #include "mono_hooks.h"
 #include "mono_utilities.h"
 
 #include "ingame_menu.h"
+#include "menu_input.h"
 #include "overlay.h"
-#include "../../../daemon/headers/pad_hooks.h"
+#include "overlay_internal.h"
 
-#include <atomic>
-#include <mutex>
-#include <string>
-#include <vector>
-#include <chrono>
+#include <time.h>
 #include <tinyxml2.h>
 
 namespace {
 
-// PUI classes
-MonoClass* panel_class() { return pui_class(pui_ui2, "Panel"); }
-MonoClass* label_class() { return pui_class(pui_ui2, "Label"); }
-MonoClass* toggle_class() { return pui_class(pui_ui2, "ToggleSwitch"); }
-MonoClass* widget_class() { return pui_class(pui_ui2, "Widget"); }
+using namespace menu_input;
 
-// Widget handles
-uint32_t g_root_handle = 0;
-uint32_t g_panel_handle = 0;
-uint32_t g_tab_panel_handle = 0;
-uint32_t g_list_panel_handle = 0;
+uint64_t now_ms() {
+  struct timespec ts {};
 
-// Tab buttons
-uint32_t g_tab_buttons[INGAME_MENU_TAB_COUNT] = {0, 0};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
 
-// List items (max 64)
-static constexpr int MAX_ITEMS = 64;
-uint32_t g_item_panels[MAX_ITEMS] = {0};
-uint32_t g_item_labels[MAX_ITEMS] = {0};
-uint32_t g_item_toggles[MAX_ITEMS] = {0};
-
-// State
-InGameMenuState g_state{};
-std::mutex g_state_mutex;
-std::atomic<bool> g_widgets_built{false};
-std::atomic<bool> g_refresh_needed{true};
-std::atomic<uint64_t> g_last_input_time{0};
-
-// Colors (matching overlay style)
-constexpr float kPanelBgR = 0.0f, kPanelBgG = 0.0f, kPanelBgB = 0.0f, kPanelBgA = 0.85f;
-constexpr float kAccentR = 1.0f, kAccentG = 0.0f, kAccentB = 1.0f, kAccentA = 1.0f;
-constexpr float kTextR = 1.0f, kTextG = 1.0f, kTextB = 1.0f, kTextA = 1.0f;
-constexpr float kDimTextR = 0.6f, kDimTextG = 0.6f, kDimTextB = 0.6f, kDimTextA = 1.0f;
-constexpr float kSelectedBgR = 1.0f, kSelectedBgG = 0.0f, kSelectedBgB = 1.0f, kSelectedBgA = 0.3f;
-
-// Layout constants
-constexpr float kPanelWidth = 600.0f;
-constexpr float kPanelHeight = 500.0f;
-constexpr float kTabHeight = 50.0f;
-constexpr float kItemHeight = 40.0f;
-constexpr float kPadding = 16.0f;
-constexpr float kTabIndicatorHeight = 3.0f;
-
-// Timing
-uint64_t get_time_ms() {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+  return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-void set_visible(uint32_t handle, bool visible) {
-    MonoObject* widget = handle_target(handle);
-    if (widget) {
-        Set_Property(widget_class(), widget, "Visible", visible);
-    }
+// ---------------------------------------------------------------- controller
+
+// PUI's UIGamePad only sees input meant for ShellUI, never the game's, so the
+// pad is read through libScePad directly.
+struct Pad {
+  int (*set_privilege)(int);
+  int (*get_handle)(int, int, int);
+  int (*open)(int, int, int, const void *);
+  int (*read_state)(int, void *);
+  int (*foreground_user)(int *);
+  bool resolved, failed_logged;
+  int user = -1, handle = -1;
+  uint64_t next_check;
+};
+
+Pad pad;
+
+template <typename T> void resolve(int module, const char *name, T &out) {
+  void *address = nullptr;
+
+  if (module >= 0 && !sceKernelDlsym(module, name, &address))
+    out = reinterpret_cast<T>(address);
 }
 
-MonoObject* create_panel(const char* name, float x, float y, float w, float h,
-                         float r, float g, float b, float a) {
-    MonoClass* klass = panel_class();
-    void* args[] = { mono_string_new(Root_Domain, name) };
-    MonoMethod* ctor = find_method(klass, ".ctor", 1);
-    MonoRoot panel(invoke_managed(ctor, nullptr, args));
-
-    if (!panel.get()) return nullptr;
-
-    Set_Property(klass, panel.get(), "X", x);
-    Set_Property(klass, panel.get(), "Y", y);
-    Set_Property(klass, panel.get(), "Width", w);
-    Set_Property(klass, panel.get(), "Height", h);
-
-    MonoObject* color = create_ui_color(r, g, b, a);
-    Set_Property_Invoke(klass, panel.get(), "BackgroundColor", color);
-
-    return panel.get();
-}
-
-MonoObject* create_label(const char* name, float x, float y, const char* text,
-                         int font_size, bool bold, float r, float g, float b, float a) {
-    MonoClass* klass = label_class();
-    void* args[] = { mono_string_new(Root_Domain, name) };
-    MonoMethod* ctor = find_method(klass, ".ctor", 1);
-    MonoRoot label(invoke_managed(ctor, nullptr, args));
-
-    if (!label.get()) return nullptr;
-
-    Set_Property(klass, label.get(), "X", x);
-    Set_Property(klass, label.get(), "Y", y);
-    Set_Property(klass, label.get(), "Text", mono_string_new(Root_Domain, text));
-
-    MonoObject* font = create_ui_font(font_size, bold ? 1 : 0, 0);
-    Set_Property(klass, label.get(), "Font", font);
-
-    MonoObject* color = create_ui_color(r, g, b, a);
-    Set_Property_Invoke(klass, label.get(), "TextColor", color);
-
-    return label.get();
-}
-
-MonoObject* create_toggle(const char* name, float x, float y, bool initial_state) {
-    MonoClass* klass = toggle_class();
-    void* args[] = { mono_string_new(Root_Domain, name) };
-    MonoMethod* ctor = find_method(klass, ".ctor", 1);
-    MonoRoot toggle(invoke_managed(ctor, nullptr, args));
-
-    if (!toggle.get()) return nullptr;
-
-    Set_Property(klass, toggle.get(), "X", x);
-    Set_Property(klass, toggle.get(), "Y", y);
-    Set_Property(klass, toggle.get(), "IsOn", initial_state);
-
-    return toggle.get();
-}
-
-bool attach_widget(uint32_t& handle, MonoObject* widget, uint32_t parent = 0) {
-    if (!widget) return false;
-
-    handle = keep(widget);
-    uint32_t parent_handle = parent ? parent : g_panel_handle;
-
-    return widget_append_child(handle_target(parent_handle), handle_target(handle));
-}
-
-void forget_widget(uint32_t& handle) {
-    if (handle) {
-        remove_widget(&handle);
-        handle = 0;
-    }
-}
-
-void forget_all_widgets() {
-    forget_widget(g_root_handle);
-    forget_widget(g_panel_handle);
-    forget_widget(g_tab_panel_handle);
-    forget_widget(g_list_panel_handle);
-
-    for (int i = 0; i < INGAME_MENU_TAB_COUNT; i++) {
-        forget_widget(g_tab_buttons[i]);
-    }
-
-    for (int i = 0; i < MAX_ITEMS; i++) {
-        forget_widget(g_item_panels[i]);
-        forget_widget(g_item_labels[i]);
-        forget_widget(g_item_toggles[i]);
-    }
-
-    g_widgets_built = false;
-}
-
-void build_widgets(MonoObject* scene_root) {
-    forget_all_widgets();
-
-    // Main panel (centered)
-    float screen_w = Get_Property<float>(widget_class(), scene_root, "Width");
-    float screen_h = Get_Property<float>(widget_class(), scene_root, "Height");
-
-    float panel_x = (screen_w - kPanelWidth) / 2.0f;
-    float panel_y = (screen_h - kPanelHeight) / 2.0f;
-
-    // Root panel
-    MonoObject* root_panel = create_panel("ingame_menu_root", panel_x, panel_y, kPanelWidth, kPanelHeight,
-                                          kPanelBgR, kPanelBgG, kPanelBgB, kPanelBgA);
-    if (!root_panel) return;
-    g_root_handle = keep(root_panel);
-    widget_append_child(scene_root, handle_target(g_root_handle));
-
-    // Accent bar (left side)
-    MonoObject* accent = create_panel("ingame_menu_accent", 0, 0, kTabIndicatorHeight, kPanelHeight,
-                                      kAccentR, kAccentG, kAccentB, kAccentA);
-    if (accent) attach_widget(g_panel_handle, accent, g_root_handle);
-
-    // Title
-    MonoObject* title = create_label("ingame_menu_title", kPadding + 10, kPadding,
-                                     "nexHEN In-Game Menu", 24, true,
-                                     kAccentR, kAccentG, kAccentB, kAccentA);
-    if (title) {
-        uint32_t title_handle = keep(title);
-        widget_append_child(handle_target(g_root_handle), handle_target(title_handle));
-    }
-
-    // Tab panel
-    MonoObject* tab_panel = create_panel("ingame_menu_tabs", 0, kTabHeight, kPanelWidth, kTabHeight,
-                                         0.1f, 0.1f, 0.1f, 0.5f);
-    if (tab_panel) attach_widget(g_tab_panel_handle, tab_panel, g_root_handle);
-
-    // Tab buttons
-    const char* tab_names[INGAME_MENU_TAB_COUNT] = { tr("Plugins"), tr("Cheats") };
-    float tab_width = kPanelWidth / static_cast<float>(INGAME_MENU_TAB_COUNT);
-
-    for (int i = 0; i < INGAME_MENU_TAB_COUNT; i++) {
-        MonoObject* btn = create_label(
-            std::string("ingame_menu_tab_" + std::to_string(i)).c_str(),
-            i * tab_width, 0, tab_names[i], 18, false,
-            kTextR, kTextG, kTextB, kTextA
-        );
-        if (btn) {
-            // Make it act like a button
-            Set_Property(label_class(), btn, "Width", tab_width);
-            Set_Property(label_class(), btn, "Height", kTabHeight);
-            Set_Property(label_class(), btn, "TextAlignment", 1); // Center
-            attach_widget(g_tab_buttons[i], btn, g_tab_panel_handle);
-        }
-    }
-
-    // List panel (below tabs)
-    float list_y = kTabHeight * 2;
-    float list_h = kPanelHeight - list_y - kPadding;
-    MonoObject* list_panel = create_panel("ingame_menu_list", 0, list_y, kPanelWidth, list_h,
-                                          0.05f, 0.05f, 0.05f, 0.3f);
-    if (list_panel) attach_widget(g_list_panel_handle, list_panel, g_root_handle);
-
-    // Close hint
-    MonoObject* hint = create_label("ingame_menu_hint", kPadding, kPanelHeight - kPadding - 20,
-                                    tr("○ Close  △ Refresh  ◄/► Tabs  ▲/▼ Navigate  ✕ Toggle"),
-                                    14, false, kDimTextR, kDimTextG, kDimTextB, kDimTextA);
-    if (hint) {
-        uint32_t hint_handle = keep(hint);
-        widget_append_child(handle_target(g_root_handle), handle_target(hint_handle));
-    }
-
-    g_widgets_built = true;
-    g_refresh_needed = true;
-    hen_log(PASS, "[InGameMenu] Widgets built");
-}
-
-void refresh_list() {
-    std::lock_guard<std::mutex> lock(g_state_mutex);
-
-    if (!g_widgets_built) return;
-
-    int count = (g_state.current_tab == INGAME_MENU_TAB_PLUGINS) ? g_state.plugin_count : g_state.cheat_count;
-    InGamePluginEntry* plugins = g_state.plugins;
-    InGameCheatEntry* cheats = g_state.cheats;
-
-    // Hide all items first
-    for (int i = 0; i < MAX_ITEMS; i++) {
-        set_visible(g_item_panels[i], false);
-        set_visible(g_item_labels[i], false);
-        set_visible(g_item_toggles[i], false);
-    }
-
-    // Show items for current tab
-    for (int i = 0; i < count && i < MAX_ITEMS; i++) {
-        // Item background panel
-        float item_y = i * (kItemHeight + 4) + kPadding;
-        MonoObject* item_panel = create_panel(
-            std::string("item_bg_" + std::to_string(i)).c_str(),
-            kPadding, item_y, kPanelWidth - kPadding * 2, kItemHeight,
-            (i == g_state.selected_index) ? kSelectedBgR : 0.15f,
-            (i == g_state.selected_index) ? kSelectedBgG : 0.15f,
-            (i == g_state.selected_index) ? kSelectedBgB : 0.15f,
-            (i == g_state.selected_index) ? kSelectedBgA : 0.5f
-        );
-        if (item_panel) {
-            uint32_t handle = keep(item_panel);
-            widget_append_child(handle_target(g_list_panel_handle), handle_target(handle));
-            g_item_panels[i] = handle;
-        }
-
-        // Item label
-        const char* name = (g_state.current_tab == INGAME_MENU_TAB_PLUGINS) ?
-                           plugins[i].name : cheats[i].name;
-        MonoObject* label = create_label(
-            std::string("item_label_" + std::to_string(i)).c_str(),
-            kPadding + 10, item_y + 4, name, 16, false,
-            kTextR, kTextG, kTextB, kTextA
-        );
-        if (label) {
-            uint32_t handle = keep(label);
-            widget_append_child(handle_target(g_list_panel_handle), handle_target(handle));
-            g_item_labels[i] = handle;
-        }
-
-        // Toggle switch
-        bool enabled = (g_state.current_tab == INGAME_MENU_TAB_PLUGINS) ?
-                       plugins[i].loaded : cheats[i].enabled;
-        MonoObject* toggle = create_toggle(
-            std::string("item_toggle_" + std::to_string(i)).c_str(),
-            kPanelWidth - kPadding - 80, item_y + 4, enabled
-        );
-        if (toggle) {
-            uint32_t handle = keep(toggle);
-            widget_append_child(handle_target(g_list_panel_handle), handle_target(handle));
-            g_item_toggles[i] = handle;
-        }
-
-        // Description for cheats
-        if (g_state.current_tab == INGAME_MENU_TAB_CHEATS && cheats[i].description[0]) {
-            MonoObject* desc = create_label(
-                std::string("item_desc_" + std::to_string(i)).c_str(),
-                kPadding + 10, item_y + 22, cheats[i].description, 12, false,
-                kDimTextR, kDimTextG, kDimTextB, kDimTextA
-            );
-            if (desc) {
-                uint32_t handle = keep(desc);
-                widget_append_child(handle_target(g_list_panel_handle), handle_target(handle));
-            }
-        }
-    }
-
-    // Update tab button highlights
-    for (int i = 0; i < INGAME_MENU_TAB_COUNT; i++) {
-        MonoObject* btn = handle_target(g_tab_buttons[i]);
-        if (btn) {
-            if (i == g_state.current_tab) {
-                Set_Property(label_class(), btn, "TextColor",
-                    create_ui_color(kAccentR, kAccentG, kAccentB, kAccentA));
-            } else {
-                Set_Property(label_class(), btn, "TextColor",
-                    create_ui_color(kDimTextR, kDimTextG, kDimTextB, kDimTextA));
-            }
-        }
-    }
-
-    g_refresh_needed = false;
-}
-
-std::string ipc_list_plugins() {
-    std::string response;
-    if (ipc_send(LIST, {LIST_PLUGINS}, &response)) {
-        return response;
-    }
-    return "";
-}
-
-std::string ipc_list_cheats() {
-    std::string response;
-    if (ipc_send(LIST, {LIST_CHEATS, true}, &response)) { // true = refresh
-        return response;
-    }
-    return "";
-}
-
-bool ipc_set_plugin(const char* path, bool enabled) {
-    std::string response;
-    return ipc_send(SET_PLUGIN, {-1, path, enabled, ""}, &response);
-}
-
-bool ipc_toggle_cheat(int index) {
-    std::string response;
-    return ipc_send(ACTION, {ACTION_CHEAT_TOGGLE, index}, &response);
-}
-
-void parse_plugins_xml(const std::string& xml) {
-    tinyxml2::XMLDocument doc;
-    if (doc.Parse(xml.c_str()) != tinyxml2::XML_SUCCESS) return;
-
-    tinyxml2::XMLElement* root = doc.FirstChildElement("plugins");
-    if (!root) return;
-
-    g_state.plugin_count = 0;
-    for (tinyxml2::XMLElement* plugin = root->FirstChildElement("plugin");
-         plugin && g_state.plugin_count < 64;
-         plugin = plugin->NextSiblingElement("plugin")) {
-
-        InGamePluginEntry& entry = g_state.plugins[g_state.plugin_count];
-        entry.loaded = plugin->BoolAttribute("loaded");
-        entry.elf = plugin->BoolAttribute("elf");
-        entry.auto_all = plugin->BoolAttribute("auto_all");
-
-        strncpy(entry.name, plugin->Attribute("name") ?: "", sizeof(entry.name) - 1);
-        strncpy(entry.path, plugin->Attribute("path") ?: "", sizeof(entry.path) - 1);
-        strncpy(entry.auto_titles, plugin->Attribute("auto_titles") ?: "", sizeof(entry.auto_titles) - 1);
-
-        g_state.plugin_count++;
-    }
-
-    // Get title ID
-    const char* tid = root->Attribute("title_id");
-    if (tid) strncpy(g_state.current_tid, tid, sizeof(g_state.current_tid) - 1);
-}
-
-void parse_cheats_xml(const std::string& xml) {
-    tinyxml2::XMLDocument doc;
-    if (doc.Parse(xml.c_str()) != tinyxml2::XML_SUCCESS) return;
-
-    tinyxml2::XMLElement* root = doc.FirstChildElement("cheats");
-    if (!root) return;
-
-    g_state.cheat_count = 0;
-    for (tinyxml2::XMLElement* cheat = root->FirstChildElement("cheat");
-         cheat && g_state.cheat_count < 64;
-         cheat = cheat->NextSiblingElement("cheat")) {
-
-        InGameCheatEntry& entry = g_state.cheats[g_state.cheat_count];
-        entry.enabled = cheat->BoolAttribute("enabled");
-        entry.index = g_state.cheat_count;
-
-        strncpy(entry.name, cheat->Attribute("name") ?: "", sizeof(entry.name) - 1);
-        strncpy(entry.description, cheat->Attribute("description") ?: "", sizeof(entry.description) - 1);
-        strncpy(entry.file, cheat->Attribute("file") ?: "", sizeof(entry.file) - 1);
-
-        g_state.cheat_count++;
-    }
-}
-
-void refresh_from_daemon() {
-    if (g_state.current_tab == INGAME_MENU_TAB_PLUGINS) {
-        std::string xml = ipc_list_plugins();
-        if (!xml.empty()) {
-            parse_plugins_xml(xml);
-        }
-    } else {
-        std::string xml = ipc_list_cheats();
-        if (!xml.empty()) {
-            parse_cheats_xml(xml);
-        }
-    }
-    g_state.last_refresh = get_time_ms();
-    g_refresh_needed = true;
-}
-
-} // anonymous namespace
-
-// Public API
-
-void ingame_menu_init() {
-    g_state = InGameMenuState{};
-    g_state.current_tab = INGAME_MENU_TAB_PLUGINS;
-    g_state.selected_index = 0;
-    g_state.last_refresh = get_time_ms();
-    hen_log(INFO, "[InGameMenu] Initialized");
-}
-
-void ingame_menu_shutdown() {
-    // Widgets will be cleaned up when scene changes
-    hen_log(INFO, "[InGameMenu] Shutdown");
-}
-
-void ingame_menu_update() {
-    if (!g_state.open) return;
-
-    MonoRoot root(scene_root("Game"));
-    if (!root.get()) return;
-
-    if (!g_widgets_built) {
-        build_widgets(root.get());
-    }
-
-    if (g_refresh_needed) {
-        refresh_list();
-    }
-
-    // Ensure widgets are parented to current scene root
-    if (handle_target(g_root_handle) != root.get()) {
-        widget_append_child(root.get(), handle_target(g_root_handle));
-    }
-}
-
-void ingame_menu_render() {
-    // Called from overlay thread - update is handled in ingame_menu_update
-}
-
-bool ingame_menu_handle_pad(uint32_t buttons, uint32_t prev_buttons) {
-    if (!g_state.open) return false;
-
-    uint64_t now = get_time_ms();
-    g_last_input_time = now;
-
-    uint32_t pressed = buttons & ~prev_buttons;
-
-    // Close menu: Circle or Options
-    if (pressed & (SCE_PAD_BUTTON_CIRCLE | SCE_PAD_BUTTON_START)) {
-        ingame_menu_close();
-        return true;
-    }
-
-    // Refresh: Triangle
-    if (pressed & SCE_PAD_BUTTON_TRIANGLE) {
-        refresh_from_daemon();
-        return true;
-    }
-
-    // Tabs: Left/Right or L1/R1
-    if (pressed & (SCE_PAD_BUTTON_LEFT | SCE_PAD_BUTTON_L1)) {
-        g_state.current_tab = (InGameMenuTab)((g_state.current_tab + INGAME_MENU_TAB_COUNT - 1) % INGAME_MENU_TAB_COUNT);
-        g_state.selected_index = 0;
-        g_refresh_needed = true;
-        return true;
-    }
-
-    if (pressed & (SCE_PAD_BUTTON_RIGHT | SCE_PAD_BUTTON_R1)) {
-        g_state.current_tab = (InGameMenuTab)((g_state.current_tab + 1) % INGAME_MENU_TAB_COUNT);
-        g_state.selected_index = 0;
-        g_refresh_needed = true;
-        return true;
-    }
-
-    // Navigation: Up/Down
-    int count = (g_state.current_tab == INGAME_MENU_TAB_PLUGINS) ? g_state.plugin_count : g_state.cheat_count;
-
-    if (pressed & SCE_PAD_BUTTON_UP) {
-        g_state.selected_index = (g_state.selected_index + count - 1) % count;
-        g_refresh_needed = true;
-        return true;
-    }
-
-    if (pressed & SCE_PAD_BUTTON_DOWN) {
-        g_state.selected_index = (g_state.selected_index + 1) % count;
-        g_refresh_needed = true;
-        return true;
-    }
-
-    // Toggle: Cross
-    if (pressed & SCE_PAD_BUTTON_CROSS) {
-        if (g_state.current_tab == INGAME_MENU_TAB_PLUGINS) {
-            if (g_state.selected_index >= 0 && g_state.selected_index < g_state.plugin_count) {
-                InGamePluginEntry& plugin = g_state.plugins[g_state.selected_index];
-                bool new_state = !plugin.loaded;
-                if (ipc_set_plugin(plugin.path, new_state)) {
-                    plugin.loaded = new_state;
-                    g_refresh_needed = true;
-                }
-            }
-        } else {
-            if (g_state.selected_index >= 0 && g_state.selected_index < g_state.cheat_count) {
-                InGameCheatEntry& cheat = g_state.cheats[g_state.selected_index];
-                if (ipc_toggle_cheat(cheat.index)) {
-                    cheat.enabled = !cheat.enabled;
-                    g_refresh_needed = true;
-                }
-            }
-        }
-        return true;
-    }
-
+bool load_pad_library() {
+  if (pad.resolved)
+    return pad.read_state != nullptr;
+
+  pad.resolved = true;
+
+  const int lib =
+      sceKernelLoadStartModule("libScePad.sprx", 0, nullptr, 0, 0, 0);
+  const int users =
+      sceKernelLoadStartModule("libSceUserService.sprx", 0, nullptr, 0, 0, 0);
+  int (*init)(void) = nullptr;
+
+  resolve(lib, "scePadInit", init);
+  resolve(lib, "scePadSetProcessPrivilege", pad.set_privilege);
+  resolve(lib, "scePadGetHandle", pad.get_handle);
+  resolve(lib, "scePadOpen", pad.open);
+  resolve(lib, "scePadReadState", pad.read_state);
+  resolve(users, "sceUserServiceGetForegroundUser", pad.foreground_user);
+
+  if (!pad.get_handle || !pad.open || !pad.foreground_user)
+    pad.read_state = nullptr;
+
+  if (!pad.read_state) {
+    hen_log(FAIL, "[InGameMenu] libScePad unavailable (pad=%d user=%d)", lib,
+            users);
     return false;
+  }
+
+  if (init)
+    init(); // ShellUI has usually done this already
+
+  if (pad.set_privilege)
+    hen_log(INFO, "[InGameMenu] scePadSetProcessPrivilege = 0x%x",
+            (unsigned)pad.set_privilege(1));
+
+  return true;
 }
 
-void ingame_menu_open() {
-    if (g_state.open) return;
+uint32_t read_buttons(uint64_t now) {
+  if (!load_pad_library())
+    return 0;
 
-    g_state.open = true;
-    g_state.selected_index = 0;
-    g_refresh_needed = true;
+  if (now >= pad.next_check) {
+    pad.next_check = now + 1000;
 
-    // Refresh data from daemon
-    refresh_from_daemon();
+    int user = -1;
 
-    hen_log(INFO, "[InGameMenu] Opened");
+    if (!pad.foreground_user(&user) && user != -1 &&
+        (user != pad.user || pad.handle < 0)) {
+      pad.user = user;
+      pad.handle = pad.get_handle(user, 0, 0);
+
+      if (pad.handle < 0)
+        pad.handle = pad.open(user, 0, 0, nullptr);
+
+      if (pad.handle >= 0 || !pad.failed_logged)
+        hen_log(INFO, "[InGameMenu] Pad handle for user 0x%x = 0x%x",
+                (unsigned)user, (unsigned)pad.handle);
+
+      pad.failed_logged = pad.handle < 0;
+    }
+  }
+
+  if (pad.handle < 0)
+    return 0;
+
+  alignas(8) uint8_t data[512] = {}; // larger than ScePadData on both consoles
+
+  if (pad.read_state(pad.handle, data) < 0) {
+    pad.handle = -1;
+    return 0;
+  }
+
+  uint32_t buttons = 0;
+
+  memcpy(&buttons, data, sizeof(buttons));
+
+  return buttons;
+}
+
+// ------------------------------------------------------------------ settings
+
+struct Settings {
+  bool enabled;
+  unsigned preset;
+  uint32_t mask, hold_ms;
+};
+
+Settings settings{};
+uint64_t settings_until;
+
+void refresh_settings(uint64_t now) {
+  if (now < settings_until)
+    return;
+
+  settings_until = now + 500;
+
+#ifdef __ORBIS__
+  // ShellUI on PS4 gets its settings pushed by the daemon
+  settings.enabled = shellui_options() & SHELLUI_OPTION_INGAME_MENU;
+#else
+  settings.enabled = config_enabled("menu.enabled");
+#endif
+  settings.preset = number_setting(SHELLUI_NUMBER_MENU_PRESET);
+  settings.mask = hotkey_mask(settings.preset,
+                              number_setting(SHELLUI_NUMBER_MENU_HOTKEY));
+  settings.hold_ms = number_setting(SHELLUI_NUMBER_MENU_HOLD) * 1000;
+}
+
+// ---------------------------------------------------------------------- data
+
+enum Tab { kPlugins, kCheats, kTabs };
+
+struct Entry {
+  std::string name;
+  bool on;
+  int index; // cheat index
+};
+
+bool is_open;
+unsigned open_requested;
+int tab, selected, scroll, game_pid = -1;
+std::vector<Entry> entries;
+std::string status;
+bool dirty;
+
+void load_plugins() {
+  std::string xml;
+
+  if (!ipc_send(LIST, {(int32_t)LIST_PLUGINS}, &xml)) {
+    status = tr("Cannot reach the daemon");
+    return;
+  }
+
+  tinyxml2::XMLDocument doc;
+
+  if (doc.Parse(xml.c_str()) != tinyxml2::XML_SUCCESS)
+    return;
+
+  tinyxml2::XMLElement *root = doc.FirstChildElement("plugins");
+
+  if (!root)
+    return;
+
+  game_pid = root->IntAttribute("pid", -1);
+
+  for (auto *item = root->FirstChildElement("plugin"); item;
+       item = item->NextSiblingElement("plugin")) {
+    const char *name = item->Attribute("name");
+
+    if (name)
+      entries.push_back({name, item->BoolAttribute("loaded"), -1});
+  }
+}
+
+void load_cheats(bool rescan) {
+  std::string text;
+
+  if (!ipc_send(LIST, {(int32_t)LIST_CHEATS, rescan}, &text)) {
+    status = tr("Cannot reach the daemon");
+    return;
+  }
+
+  // one cheat per line: index \t enabled \t name \t description \t file
+  for (size_t at = 0; at < text.size();) {
+    size_t end = text.find('\n', at);
+
+    if (end == std::string::npos)
+      end = text.size();
+
+    const std::string line = text.substr(at, end - at);
+    const size_t first = line.find('\t');
+    const size_t second =
+        first == std::string::npos ? first : line.find('\t', first + 1);
+
+    at = end + 1;
+
+    if (second == std::string::npos)
+      continue;
+
+    const size_t third = line.find('\t', second + 1);
+
+    entries.push_back(
+        {line.substr(second + 1, third == std::string::npos
+                                     ? third
+                                     : third - second - 1),
+         line.compare(first + 1, second - first - 1, "1") == 0,
+         atoi(line.c_str())});
+  }
+}
+
+void reload(bool rescan) {
+  entries.clear();
+
+  if (tab == kPlugins)
+    load_plugins();
+  else
+    load_cheats(rescan);
+
+  if (selected >= (int)entries.size())
+    selected = entries.empty() ? 0 : (int)entries.size() - 1;
+
+  dirty = true;
+}
+
+void toggle_selected() {
+  if (selected < 0 || selected >= (int)entries.size())
+    return;
+
+  const Entry entry = entries[selected];
+  status.clear();
+
+  if (tab == kPlugins) {
+    if (!ipc_send(SET_PLUGIN, {(int32_t)game_pid, entry.name, !entry.on}))
+      status = tr("Could not switch the plugin");
+  } else if (!ipc_send(ACTION, {(int32_t)ACTION_CHEAT_TOGGLE,
+                                (int32_t)entry.index})) {
+    status = tr("That cheat could not be applied");
+  }
+
+  reload(false);
+}
+
+// ------------------------------------------------------------------- drawing
+
+constexpr int kRows = 8;
+constexpr float kWidth = 760.0f, kRowHeight = 46.0f, kListTop = 128.0f;
+constexpr float kHeight = kListTop + kRows * kRowHeight + 100.0f;
+
+uint32_t root_handle;
+std::vector<uint32_t> widgets;
+
+void clear_widgets(bool attached) {
+  for (uint32_t &handle : widgets) {
+    if (attached)
+      remove_widget(&handle);
+    else
+      release_handle(&handle);
+  }
+
+  widgets.clear();
+  release_handle(&root_handle);
+}
+
+void add(MonoObject *root, MonoObject *widget) {
+  if (!widget)
+    return;
+
+  uint32_t handle = keep(widget);
+
+  if (widget_append_child(root, handle_target(handle)))
+    widgets.push_back(handle);
+  else
+    release_handle(&handle);
+}
+
+void box(MonoObject *root, float x, float y, float w, float h, float r, float g,
+         float b, float a) {
+  char name[32];
+
+  snprintf(name, sizeof(name), "nx_igm_%u", (unsigned)widgets.size());
+  add(root, create_panel(name, x, y, w, h, r, g, b, a));
+}
+
+void text(MonoObject *root, float x, float y, const std::string &value,
+          int size, float r, float g, float b) {
+  char name[32];
+
+  snprintf(name, sizeof(name), "nx_igm_%u", (unsigned)widgets.size());
+  add(root, create_label(name, x, y, value.c_str(),
+                         create_ui_font(size, 0, 0), 0, 0, r, g, b, 1.0f));
+}
+
+void draw(MonoObject *root) {
+  float screen_w = Get_Property<float>(widget_class(), root, "Width");
+  float screen_h = Get_Property<float>(widget_class(), root, "Height");
+
+  if (screen_w < 640.0f)
+    screen_w = kScreenWidth;
+
+  if (screen_h < 360.0f)
+    screen_h = kScreenHeight;
+
+  const float x = (screen_w - kWidth) / 2.0f;
+  const float y = (screen_h - kHeight) / 2.0f;
+
+  root_handle = keep(root);
+
+  box(root, x, y, kWidth, kHeight, 0.02f, 0.02f, 0.02f, 0.9f);
+  box(root, x, y, 4.0f, kHeight, 1.0f, 0.0f, 1.0f, 1.0f);
+  text(root, x + 26, y + 18, tr("nexHEN In-Game Menu"), 28, 1.0f, 0.3f, 1.0f);
+
+  const char *names[kTabs] = {tr("Plugins"), tr("Cheats")};
+
+  for (int i = 0; i < kTabs; ++i) {
+    const float left = x + 26 + i * (kWidth / 2.0f - 26);
+    const bool active = i == tab;
+
+    if (active)
+      box(root, left, y + 108, kWidth / 2.0f - 60, 3.0f, 1.0f, 0.0f, 1.0f,
+          1.0f);
+
+    text(root, left, y + 72, names[i], 24, active ? 1.0f : 0.55f,
+         active ? 1.0f : 0.55f, active ? 1.0f : 0.55f);
+  }
+
+  if (selected < scroll)
+    scroll = selected;
+
+  if (selected >= scroll + kRows)
+    scroll = selected - kRows + 1;
+
+  for (int row = 0; row < kRows && scroll + row < (int)entries.size(); ++row) {
+    const Entry &entry = entries[scroll + row];
+    const float top = y + kListTop + row * kRowHeight;
+
+    if (scroll + row == selected)
+      box(root, x + 16, top, kWidth - 32, kRowHeight - 4, 1.0f, 0.0f, 1.0f,
+          0.3f);
+
+    std::string name = entry.name;
+
+    if (name.size() > 96) { // cut on a UTF-8 boundary
+      size_t cut = 93;
+
+      while (cut && (name[cut] & 0xC0) == 0x80)
+        --cut;
+
+      name = name.substr(0, cut) + "...";
+    }
+
+    text(root, x + 30, top + 8, name, 20, 1.0f, 1.0f, 1.0f);
+    text(root, x + kWidth - 110, top + 8, tr(entry.on ? "ON" : "OFF"), 20,
+         entry.on ? 0.3f : 0.6f, entry.on ? 1.0f : 0.6f,
+         entry.on ? 0.4f : 0.6f);
+  }
+
+  if (entries.empty())
+    text(root, x + 30, y + kListTop + 8,
+         tr(tab == kPlugins ? "No plugins found"
+                            : "No cheats for this game"),
+         20, 0.6f, 0.6f, 0.6f);
+
+  const float bottom = y + kListTop + kRows * kRowHeight;
+
+  if ((int)entries.size() > kRows)
+    text(root, x + kWidth - 110, bottom + 8,
+         trf("%u of %u", (unsigned)(selected + 1), (unsigned)entries.size()),
+         18, 0.6f, 0.6f, 0.6f);
+
+  if (!status.empty())
+    text(root, x + 26, bottom + 8, status, 18, 1.0f, 0.5f, 0.4f);
+
+  text(root, x + 26, bottom + 52,
+       tr("✕ Toggle   ○ Close   △ Refresh   L1/R1 Tabs"), 18, 0.6f, 0.6f, 0.6f);
+}
+
+void present() {
+  MonoRoot root(scene_root("Game"));
+
+  if (!root.get())
+    return;
+
+  const bool same = root_handle && handle_target(root_handle) == root.get();
+
+  if (!dirty && same)
+    return;
+
+  clear_widgets(same);
+  draw(root.get());
+  dirty = false;
+}
+
+// ---------------------------------------------------------------------- menu
+
+void open_menu() {
+  if (is_open)
+    return;
+
+  if (overlay_detail::running_app() <= 0) {
+    ui_notify(tr("The in-game menu only opens while a game is running"));
+    return;
+  }
+
+  tab = kPlugins;
+  selected = scroll = 0;
+  status.clear();
+  is_open = true;
+  reload(false);
+  hen_log(INFO, "[InGameMenu] Opened");
+}
+
+void navigate(uint32_t pressed) {
+  const int count = (int)entries.size();
+
+  if (pressed & kCircle) {
+    ingame_menu_close();
+  } else if (pressed & (kLeft | kRight | kL1 | kR1)) {
+    tab = tab == kPlugins ? kCheats : kPlugins;
+    selected = scroll = 0;
+    status.clear();
+    reload(tab == kCheats);
+  } else if (pressed & kTriangle) {
+    status.clear();
+    reload(true);
+  } else if ((pressed & (kUp | kDown)) && count) {
+    selected = (selected + (pressed & kUp ? count - 1 : 1)) % count;
+    dirty = true;
+  } else if (pressed & kCross) {
+    toggle_selected();
+  }
+}
+
+} // namespace
+
+void ingame_menu_frame() {
+  static menu_input::Combo combo;
+  static uint32_t previous;
+  static uint64_t next_app_check;
+
+  const uint64_t now = now_ms();
+
+  refresh_settings(now);
+
+  const bool requested =
+      __atomic_exchange_n(&open_requested, 0, __ATOMIC_ACQ_REL);
+
+  if (!settings.enabled) {
+    ingame_menu_close();
+    return;
+  }
+
+  const uint32_t buttons = read_buttons(now);
+  const bool fired = combo.update(buttons, settings.mask, settings.preset,
+                                  settings.hold_ms, now);
+  const uint32_t pressed = buttons & ~previous;
+
+  previous = buttons;
+
+  if (fired) {
+    hen_log(INFO, "[InGameMenu] Hotkey 0x%x", (unsigned)settings.mask);
+
+    if (is_open)
+      ingame_menu_close();
+    else
+      open_menu();
+  } else if (requested) {
+    open_menu();
+  } else if (is_open && (buttons & settings.mask) != settings.mask) {
+    navigate(pressed);
+  }
+
+  if (!is_open)
+    return;
+
+  if (now >= next_app_check) {
+    next_app_check = now + 1000;
+
+    if (overlay_detail::running_app() <= 0) {
+      ingame_menu_close();
+      return;
+    }
+  }
+
+  present();
+}
+
+void ingame_menu_request_open() {
+  __atomic_store_n(&open_requested, 1u, __ATOMIC_RELEASE);
 }
 
 void ingame_menu_close() {
-    if (!g_state.open) return;
+  if (!is_open)
+    return;
 
-    g_state.open = false;
+  is_open = false;
 
-    // Hide widgets
-    MonoRoot root(scene_root("Game"));
-    if (root.get() && g_widgets_built) {
-        forget_all_widgets();
-    }
+  MonoRoot root(scene_root("Game"));
 
-    hen_log(INFO, "[InGameMenu] Closed");
+  clear_widgets(root.get() && root_handle &&
+                handle_target(root_handle) == root.get());
+  entries.clear();
+  hen_log(INFO, "[InGameMenu] Closed");
 }
 
-bool ingame_menu_is_open() {
-    return g_state.open;
-}
-
-void ingame_menu_refresh() {
-    refresh_from_daemon();
-}
-
-const InGameMenuState* ingame_menu_get_state() {
-    return &g_state;
-}
+bool ingame_menu_is_open() { return is_open; }

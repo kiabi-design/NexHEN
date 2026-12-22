@@ -205,7 +205,7 @@ static bool query_logs(uint32_t &pending, int &app) {
 static int guard_set(uint32_t kind, const uint32_t *values, size_t count) {
   struct shellui_set_request request = {SHELLUI_SET_MAGIC, kind, {0}};
 
-  if (count > SHELLUI_COLOR_COUNT)
+  if (count > SHELLUI_SET_VALUES)
     return -1;
 
   memcpy(request.values, values, count * sizeof(uint32_t));

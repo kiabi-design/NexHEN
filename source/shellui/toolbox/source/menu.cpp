@@ -167,7 +167,10 @@ void append_item(XMLDocument &doc, XMLElement *list, const ToolboxItem &item,
 
   if (!strcmp(item.type, "toggle_switch"))
     element->SetAttribute(
-        "value", (shellui_options() & setting_bit(item.id)) ? "1" : "0");
+        "value", menu_input::key_bit(std::string(item.id))
+                     ? (menu_key_on(item.id) ? "1" : "0")
+                 : (shellui_options() & setting_bit(item.id)) ? "1"
+                                                              : "0");
 
   if (dropdown)
     element->SetAttribute("value", is_overlay_choice(item.id)
