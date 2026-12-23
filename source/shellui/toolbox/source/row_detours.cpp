@@ -44,6 +44,143 @@ along with this program; see the file COPYING. If not, see
 
 #ifdef __ORBIS__
 
+#include "i18n.h"
+
+namespace {
+
+uint32_t download_rows[2];
+unsigned download_rows_open;
+
+unsigned progress_lock, progress_generation;
+char progress_text[128];
+unsigned progress_shown;
+bool download_pressed[2];
+
+std::string progress_line(const std::string &raw) {
+  int state = 0;
+  unsigned done = 0, total = 0;
+  unsigned long long bytes = 0, size = 0;
+
+  if (sscanf(raw.c_str(), "%d %u %u %llu %llu", &state, &done, &total, &bytes,
+             &size) != 5 ||
+      !state)
+    return {};
+
+  constexpr double kMB = 1024.0 * 1024.0;
+
+  if (state == 3)
+    return tr("Download failed");
+
+  if (state == 1 && !total)
+    return tr("Preparing the download...");
+
+  if (size < bytes)
+    size = 0;
+
+  const std::string amount =
+      size ? trf("%.1f of %.1f MB", bytes / kMB, size / kMB)
+           : trf("%.1f MB", bytes / kMB);
+
+  if (state == 2)
+    return trf("Done: %s, files %u of %u", amount.c_str(), done, total);
+
+  const unsigned filled =
+      size ? (unsigned)(bytes * 10 / size) : done * 10 / total;
+  std::string bar;
+
+  for (unsigned i = 0; i < 10; ++i)
+    bar += i < filled ? "\u25a0" : "\u25a1";
+
+  return bar + "  " + trf("%s, files %u of %u", amount.c_str(), done, total);
+}
+
+void set_row_text(MonoObject *element, const std::string &text) {
+  if (!set_property_value(element, "SecondTitle",
+                          mono_string_new(Root_Domain, text.c_str())))
+    return;
+
+  MonoClass *klass = mono_object_get_class(element);
+  MonoRoot manager(get_property_object(klass, element, "UIManager"));
+  MonoRoot id(get_property_object(klass, element, "Id"));
+  void *args[] = {id.get()};
+
+  if (manager.get() && id.get())
+    call_method(manager.get(), "ResetMenuItem", 1, args);
+}
+
+} // namespace
+
+void track_cheat_download_row(MonoObject *element, bool everything) {
+  release_handle(&download_rows[everything]);
+  download_rows[everything] = mono_gchandle_new_weakref(element, 0);
+  __atomic_store_n(&download_rows_open, 1u, __ATOMIC_RELEASE);
+  progress_shown = progress_generation - 1; // draw on the new row
+}
+
+void release_cheat_download_rows() {
+  for (auto &handle : download_rows)
+    release_handle(&handle);
+
+  __atomic_store_n(&download_rows_open, 0u, __ATOMIC_RELEASE);
+}
+
+bool cheat_download_rows_open() {
+  return __atomic_load_n(&download_rows_open, __ATOMIC_ACQUIRE);
+}
+
+void store_cheat_progress(const std::string &text) {
+  if (text.size() >= sizeof(progress_text) ||
+      __atomic_exchange_n(&progress_lock, 1, __ATOMIC_ACQUIRE))
+    return;
+
+  if (text != progress_text) {
+    memcpy(progress_text, text.c_str(), text.size() + 1);
+    ++progress_generation;
+  }
+
+  __atomic_store_n(&progress_lock, 0, __ATOMIC_RELEASE);
+}
+
+void sync_cheat_download_rows() {
+  if (!cheat_download_rows_open() ||
+      __atomic_exchange_n(&progress_lock, 1, __ATOMIC_ACQUIRE))
+    return;
+
+  const bool changed = progress_shown != progress_generation;
+  const std::string raw = changed ? progress_text : "";
+
+  progress_shown = progress_generation;
+  __atomic_store_n(&progress_lock, 0, __ATOMIC_RELEASE);
+
+  bool alive = false;
+  const std::string line = changed ? progress_line(raw) : std::string();
+
+  for (unsigned i = 0; i < 2; ++i) {
+    MonoRoot element(handle_target(download_rows[i]));
+
+    if (!element.get())
+      continue;
+
+    alive = true;
+
+    // The daemon keeps one status, so only the pressed row shows it. After the
+    // page is reopened neither is known as pressed and "Download All" does.
+    const bool mine =
+        download_pressed[i] ||
+        (!download_pressed[0] && !download_pressed[1] && i == 1);
+
+    // Writing only real changes keeps a row that is rebuilt by ResetMenuItem
+    // from being redrawn again and again.
+    if (!line.empty() && mine &&
+        get_property_value(element.get(), "SecondTitle") != line)
+      set_row_text(element.get(), line);
+  }
+
+  if (!alive)
+    release_cheat_download_rows();
+}
+
+
 unsigned settings_press_hook, settings_create_hook;
 uint32_t setting_elements[SHELLUI_SETTING_COUNT];
 bool setting_fresh[SHELLUI_SETTING_COUNT];
@@ -116,6 +253,11 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
 
   if (!stopping() && element) {
     std::string id = get_property_value(element, "Id");
+
+    if (id == "id_dl_cheats" || id == "id_dl_all_cheats") {
+      download_pressed[0] = id == "id_dl_cheats";
+      download_pressed[1] = !download_pressed[0];
+    }
 
     if (id == "id_nexhen_debug_settings" && debug_row_needs_notice(element)) {
       MonoRoot manager(
@@ -239,6 +381,9 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
     bool enabled;
     std::string id = get_property_value(element, "Id");
     std::string package_text;
+
+    if (id == "id_dl_cheats" || id == "id_dl_all_cheats")
+      track_cheat_download_row(element, id == "id_dl_all_cheats");
 
     if (package_element_text(id, package_text)) {
       uint32_t *slot = nullptr;

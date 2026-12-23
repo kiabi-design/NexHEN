@@ -75,6 +75,10 @@ void on_render_detour(MonoObject *instance) {
       for (unsigned i = 0; i < SHELLUI_INTEGER_COUNT; ++i)
         release_slider_row(i);
 
+#ifdef __ORBIS__
+      release_cheat_download_rows();
+#endif
+
       for (auto &handle : setting_elements)
         release_handle(&handle);
 
@@ -84,6 +88,9 @@ void on_render_detour(MonoObject *instance) {
     update_quick_menu();
 
     sync_slider_rows();
+#ifdef __ORBIS__
+    sync_cheat_download_rows();
+#endif
     handle_pad_buttons();
     ingame_menu_frame();
     run_shortcut();

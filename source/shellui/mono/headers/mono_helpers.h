@@ -104,6 +104,15 @@ void release_toolbox_shortcut();
 std::string payload_catalogue_copy();
 std::string plugin_catalogue_copy();
 std::string cheat_catalogue_copy();
+
+#ifdef __ORBIS__
+// Download status shown in the two "Download Cheats" rows.
+void track_cheat_download_row(MonoObject *element, bool everything);
+void sync_cheat_download_rows(); // render thread
+void release_cheat_download_rows();
+bool cheat_download_rows_open();      // any thread
+void store_cheat_progress(const std::string &text); // worker thread
+#endif
 std::string package_catalogue_copy();
 std::string package_queue_copy();
 unsigned cheat_catalogue_generation();

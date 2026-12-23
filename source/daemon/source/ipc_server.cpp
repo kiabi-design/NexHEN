@@ -580,6 +580,9 @@ Reply action(Request &request) {
                ? ok()
                : fail("That cheat could not be applied");
 
+  case ACTION_CHEAT_PROGRESS:
+    return ok(cheat_progress());
+
   case ACTION_CHEAT_DOWNLOAD:
   case ACTION_CHEAT_DOWNLOAD_ALL:
     if (!number_arg(request, 1, value))

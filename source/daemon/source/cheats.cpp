@@ -32,6 +32,8 @@ using json = nlohmann::json;
 #include "xml.h"
 
 #include <pthread.h>
+#include <sys/stat.h>
+#include <unordered_map>
 
 #define PS2_MARKER "libScePs2EmuMenuDialog.sprx"
 #define CHEAT_PAGE_SIZE 0x4000
@@ -82,6 +84,9 @@ static const struct {
 };
 
 static std::atomic<bool> download_running{false};
+static std::atomic<int> progress_state{0};
+static std::atomic<unsigned> progress_done{0}, progress_total{0};
+static std::atomic<unsigned long long> progress_bytes{0}, progress_size{0};
 static int download_source = 0;
 static bool download_everything = false;
 static std::string download_title;
@@ -1129,12 +1134,60 @@ std::string cheat_list_status() {
   return list_loaded();
 }
 
-static int fetch_from(const std::string &raw, const std::string &tid,
-                      bool everything) {
+struct cheat_file_request {
+  std::string key, url, target; // key is the path inside the repository
+};
+
+// The size of every file in the repository, from GitHub's tree listing. It is
+// only used to show the total, so any failure leaves the map empty.
+static std::unordered_map<std::string, unsigned long long>
+repository_sizes(const char *repo) {
+  std::unordered_map<std::string, unsigned long long> sizes;
+  Downloader downloader;
+  std::string text;
+  const std::string url = std::string("https://api.github.com/repos/") + repo +
+                          "/git/trees/HEAD?recursive=1";
+
+  if (!downloader.fetch_text(url.c_str(), text))
+    return sizes;
+
+  size_t at = text.find("\"path\"");
+
+  while (at != std::string::npos) {
+    const size_t next = text.find("\"path\"", at + 6);
+    const size_t open = text.find('"', text.find(':', at + 6));
+
+    if (open == std::string::npos)
+      break;
+
+    const size_t close = text.find('"', open + 1);
+
+    if (close == std::string::npos)
+      break;
+
+    const size_t size = text.find("\"size\"", close);
+
+    if (size != std::string::npos && size < next) {
+      const size_t colon = text.find(':', size + 6);
+
+      if (colon != std::string::npos)
+        sizes[text.substr(open + 1, close - open - 1)] =
+            strtoull(text.c_str() + colon + 1, nullptr, 10);
+    }
+
+    at = next;
+  }
+
+  return sizes;
+}
+
+static int fetch_from(const std::string &raw, const char *repo,
+                      const std::string &tid, bool everything) {
   Downloader downloader;
   int taken = 0;
   int reached = 0;
   int misses = 0;
+  std::vector<cheat_file_request> wanted;
 
   for (const auto &source : cheat_indexes) {
     std::string text;
@@ -1176,13 +1229,49 @@ static int fetch_from(const std::string &raw, const std::string &tid,
       std::string target = std::string(CHEATS_DIRECTORY) + name;
 #endif
 
-      if (downloader.fetch(url.c_str(), target.c_str())) {
-        misses = 0;
-        ++taken;
-      } else if (++misses >= 20) {
-        hen_log(ERROR, "[Cheats] Giving up after %d failures in a row", misses);
-        return taken;
-      }
+      wanted.push_back(
+          {std::string(source.directory) + "/" + name, url, target});
+    }
+  }
+
+  const auto sizes = wanted.empty()
+                         ? std::unordered_map<std::string, unsigned long long>()
+                         : repository_sizes(repo);
+  unsigned long long total = 0;
+
+  for (const cheat_file_request &file : wanted) {
+    auto found = sizes.find(file.key);
+
+    if (found == sizes.end()) {
+      total = 0; // a partial total would be wrong
+      break;
+    }
+
+    total += found->second;
+  }
+
+  progress_done = 0;
+  progress_bytes = 0;
+  progress_size = total;
+  progress_total = wanted.size();
+
+  for (const cheat_file_request &file : wanted) {
+    const bool fetched =
+        downloader.fetch(file.url.c_str(), file.target.c_str());
+
+    ++progress_done;
+
+    if (fetched) {
+      struct stat st {};
+
+      if (!stat(file.target.c_str(), &st))
+        progress_bytes += st.st_size;
+
+      misses = 0;
+      ++taken;
+    } else if (++misses >= 20) {
+      hen_log(ERROR, "[Cheats] Giving up after %d failures in a row", misses);
+      return taken;
     }
   }
 
@@ -1197,7 +1286,7 @@ static int fetch_cheats(const char *repo, const std::string &tid,
   };
 
   for (const std::string &host : hosts) {
-    int taken = fetch_from(host, tid, everything);
+    int taken = fetch_from(host, repo, tid, everything);
 
     if (taken >= 0)
       return taken;
@@ -1222,6 +1311,7 @@ static void *cheat_download_thread(void *) {
   } else if (no_game(tid)) {
     hen_log(WARN, "[Cheats] Download from %s needs a running game", name);
     notify("Needs a game running to find its cheats");
+    progress_state = 3;
     download_running = false;
     return nullptr;
   }
@@ -1259,9 +1349,20 @@ static void *cheat_download_thread(void *) {
   hen_log(INFO, "[Cheats] Fetched %d file(s) for %s from %s", taken,
           tid.c_str(), name);
 
+  progress_state = taken > 0 ? 2 : 3;
   download_running = false;
 
   return nullptr;
+}
+
+std::string cheat_progress() {
+  char text[128];
+
+  snprintf(text, sizeof(text), "%d %u %u %llu %llu", progress_state.load(),
+           progress_done.load(), progress_total.load(), progress_bytes.load(),
+           progress_size.load());
+
+  return text;
 }
 
 bool download_cheats(int source, const std::string &title_id, bool everything) {
@@ -1278,11 +1379,17 @@ bool download_cheats(int source, const std::string &title_id, bool everything) {
   download_source = source;
   download_title = title_id;
   download_everything = everything;
+  progress_done = 0;
+  progress_total = 0;
+  progress_bytes = 0;
+  progress_size = 0;
+  progress_state = 1;
 
   pthread_t thread;
 
   if (pthread_create(&thread, nullptr, cheat_download_thread, nullptr) != 0) {
     hen_log(ERROR, "[Cheats] Could not start the download thread");
+    progress_state = 3;
     download_running = false;
     return false;
   }

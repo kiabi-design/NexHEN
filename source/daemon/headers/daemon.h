@@ -141,6 +141,9 @@ std::string title_versions();
 bool toggle_cheat(size_t index);
 bool download_cheats(int source, const std::string &title_id = "",
                      bool everything = false);
+// "state files_done files_total bytes_done bytes_total"; state is 0 idle,
+// 1 running, 2 finished, 3 failed. bytes_total is 0 when it is not known.
+std::string cheat_progress();
 
 struct MappedFile {
   uint8_t *data = nullptr;

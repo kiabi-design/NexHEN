@@ -63,7 +63,8 @@ enum action_kind : int32_t {
   ACTION_PAYLOAD_ORDER,
   ACTION_PKG_QUEUE_REMOVE,
   ACTION_OPEN_INGAME_MENU,
-  ACTION_PAD_BLOCK
+  ACTION_PAD_BLOCK,
+  ACTION_CHEAT_PROGRESS
 };
 
 enum ipc_status : uint32_t {

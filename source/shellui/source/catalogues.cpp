@@ -437,6 +437,16 @@ void update_payloads() {
   char package[1024]{};
   unsigned package_kind = 0;
 
+  // Twice a second while a download row is on screen.
+  static unsigned progress_ticks;
+
+  if (cheat_download_rows_open() && !(progress_ticks++ % 10)) {
+    std::string progress;
+
+    if (action_ipc(ACTION_CHEAT_PROGRESS, progress, -1))
+      store_cheat_progress(progress);
+  }
+
   if (!__atomic_exchange_n(&package_lock, 1, __ATOMIC_ACQUIRE)) {
     if (package_pending) {
       memcpy(package, package_request, sizeof(package));
