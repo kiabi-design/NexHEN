@@ -433,7 +433,63 @@ static bool update_cheats() {
   return false;
 }
 
+static unsigned pad_frames, pad_failed;
+
+void request_pad_block(bool wanted) {
+  if (wanted)
+    __atomic_add_fetch(&pad_frames, 1, __ATOMIC_RELEASE);
+  else
+    __atomic_store_n(&pad_frames, 0, __ATOMIC_RELEASE);
+}
+
+bool pad_block_failed() {
+  return __atomic_load_n(&pad_failed, __ATOMIC_ACQUIRE);
+}
+
+// Repeats the request every second as a heartbeat. A menu that stops drawing
+// stops asking, so the game gets its buttons back.
+static void update_pad_block() {
+  static unsigned seen, quiet, ticks;
+  static bool sent;
+
+  const unsigned frames = __atomic_load_n(&pad_frames, __ATOMIC_ACQUIRE);
+
+  quiet = frames != seen ? 0 : quiet + 1;
+  seen = frames;
+
+  const bool wanted = frames && quiet < 20;
+
+  if (!wanted && !sent) {
+    ticks = 0;
+    __atomic_store_n(&pad_failed, 0u, __ATOMIC_RELEASE);
+    return;
+  }
+
+  // A release goes out at once, then once a second until it works.
+  static bool releasing;
+
+  if (releasing == wanted) {
+    releasing = !wanted;
+    ticks = 0;
+  }
+
+  if (ticks++ % 20)
+    return;
+
+  std::string response;
+  const bool ok = action_ipc(ACTION_PAD_BLOCK, response, wanted);
+
+  if (wanted)
+    sent = true; // release even after a failed reply, to be safe
+  else if (ok)
+    sent = false;
+
+  __atomic_store_n(&pad_failed, (unsigned)(wanted && !ok), __ATOMIC_RELEASE);
+}
+
 void update_payloads() {
+  update_pad_block();
+
   char package[1024]{};
   unsigned package_kind = 0;
 

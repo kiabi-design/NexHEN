@@ -112,6 +112,11 @@ void sync_cheat_download_rows(); // render thread
 void release_cheat_download_rows();
 bool cheat_download_rows_open();      // any thread
 void store_cheat_progress(const std::string &text); // worker thread
+
+// The in-game menu asks for the block on every frame; the worker thread talks
+// to the daemon, so the render thread never waits for it.
+void request_pad_block(bool wanted); // render thread
+bool pad_block_failed();
 #endif
 std::string package_catalogue_copy();
 std::string package_queue_copy();

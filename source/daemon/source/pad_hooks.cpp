@@ -27,6 +27,8 @@ along with this program; see the file COPYING. If not, see
 
 #ifdef __ORBIS__
 
+#include <sys/proc.h>
+#include <sys/wait.h>
 #include <thread>
 #include <time.h>
 
@@ -69,21 +71,59 @@ uint64_t now_ms() {
   return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-bool attach(pid_t pid) {
-  for (int attempt = 0; attempt < 5; ++attempt) {
-    if (!pt_attach(pid))
-      return true;
+// A game that could not be released. It stays stopped, and cannot even be
+// closed, until the detach goes through.
+pid_t stuck_pid = -1;
+pid_t failed_pid = -1; // hooking did not work; do not touch this game again
 
-    usleep(20000);
+bool release_stuck() {
+  if (stuck_pid <= 0)
+    return true;
+
+  for (const auto &p : proc_list())
+    if (p.process_id == stuck_pid && (p.flags & P_TRACED) &&
+        pt_detach(stuck_pid, 0))
+      return false;
+
+  int status = 0;
+
+  waitpid(stuck_pid, &status, WNOHANG);
+  stuck_pid = -1;
+
+  return true;
+}
+
+bool exiting(const process_info &p) {
+  return p.flags & (P_PPWAIT | P_WEXIT | P_WKILLED);
+}
+
+// Attaching to a game that is starting, closing, suspended or already traced
+// can leave it hung.
+bool attachable(const process_info &p) {
+  return p.process_id > 0 && !exiting(p) && !(p.flags & P_INEXEC) &&
+         (p.state == SRUN || p.state == SSLEEP) &&
+         !(p.flags & (P_TRACED | P_STOPPED));
+}
+
+// One attempt only; a timeout means the attach is still pending.
+bool attach(pid_t pid) {
+  if (!pt_attach(pid))
+    return true;
+
+  if (errno == ETIMEDOUT) {
+    stuck_pid = pid;
+    failed_pid = pid;
   }
 
   return false;
 }
 
 void detach(pid_t pid) {
-  if (pt_detach(pid, 0))
+  if (pt_detach(pid, 0)) {
     hen_log(ERROR, "[PadBlock] PID %d: detach failed: %s", (int)pid,
             strerror(errno));
+    stuck_pid = pid;
+  }
 }
 
 bool write_flag(pid_t pid, uint8_t value) {
@@ -174,13 +214,23 @@ bool install(pid_t pid) {
 }
 
 void release_locked() {
-  if (kill(hooked_pid, 0)) { // the game is gone, and its hooks with it
+  if (!release_stuck())
+    return;
+
+  process_info game{};
+
+  for (const auto &p : proc_list())
+    if (p.process_id == hooked_pid)
+      game = p;
+
+  // The game is gone or going, and its hooks with it.
+  if (game.process_id <= 0 || exiting(game)) {
     hooked_pid = -1;
     blocked = false;
     return;
   }
 
-  if (!attach(hooked_pid))
+  if (!attachable(game) || !attach(hooked_pid))
     return; // the watchdog tries again
 
   if (write_flag(hooked_pid, 0))
@@ -195,10 +245,12 @@ void watchdog() {
 
     std::lock_guard<std::mutex> guard(block_lock);
 
+    release_stuck();
+
     if (blocked && now_ms() - heartbeat > kHeartbeatTimeoutMs)
       release_locked();
 
-    if (!blocked) {
+    if (!blocked && stuck_pid <= 0) {
       watchdog_running = false;
       return;
     }
@@ -230,25 +282,33 @@ bool pad_block_set(bool wanted) {
   if (blocked && same)
     return true;
 
-  if (!attach(game.process_id))
+  uint32_t library = 0;
+
+  // Checked without attaching: a game that is still loading has no libScePad.
+  if (!release_stuck() || failed_pid == game.process_id || !attachable(game) ||
+      kernel_dynlib_handle(game.process_id, "libScePad.sprx", &library))
     return false;
 
-  if (!same) {
-    blocked = false;
-    hooked_pid = -1;
+  if (attach(game.process_id)) {
+    if (!same) {
+      blocked = false;
+      hooked_pid = -1;
 
-    if (install(game.process_id)) {
-      hooked_pid = game.process_id;
-      hooked_app = game.app_id;
+      if (install(game.process_id)) {
+        hooked_pid = game.process_id;
+        hooked_app = game.app_id;
+      } else {
+        failed_pid = game.process_id;
+      }
     }
+
+    if (hooked_pid == game.process_id)
+      blocked = write_flag(game.process_id, 1);
+
+    detach(game.process_id);
   }
 
-  if (hooked_pid == game.process_id)
-    blocked = write_flag(game.process_id, 1);
-
-  detach(game.process_id);
-
-  if (blocked && !watchdog_running) {
+  if ((blocked || stuck_pid > 0) && !watchdog_running) {
     watchdog_running = true;
     std::thread(watchdog).detach();
   }

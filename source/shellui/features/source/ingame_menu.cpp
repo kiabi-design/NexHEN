@@ -157,7 +157,7 @@ uint32_t read_buttons(uint64_t now) {
 // ------------------------------------------------------------------ settings
 
 struct Settings {
-  bool enabled;
+  bool enabled, block;
   unsigned preset;
   uint32_t mask, hold_ms;
 };
@@ -174,6 +174,7 @@ void refresh_settings(uint64_t now) {
 #ifdef __ORBIS__
   // ShellUI on PS4 gets its settings pushed by the daemon
   settings.enabled = shellui_options() & SHELLUI_OPTION_INGAME_MENU;
+  settings.block = shellui_options() & SHELLUI_OPTION_INGAME_BLOCK;
 #else
   settings.enabled = config_enabled("menu.enabled");
 #endif
@@ -295,6 +296,29 @@ void toggle_selected() {
   }
 
   reload(false);
+}
+
+// ------------------------------------------------------------ input blocking
+
+bool blocking;
+
+// PS4 only (settings.block is never set on PS5). The daemon hooks the game's
+// pad functions. The release waits until the buttons are up so that the press
+// which closed the menu does not reach the game.
+void update_blocking(uint32_t buttons) {
+#ifdef __ORBIS__
+  if (is_open && settings.block)
+    blocking = true;
+  else if (!(buttons & 0x7FFFFFFF))
+    blocking = false;
+
+  request_pad_block(blocking);
+
+  if (is_open && pad_block_failed() && status.empty()) {
+    status = tr("Game input is not blocked");
+    dirty = true;
+  }
+#endif
 }
 
 // ------------------------------------------------------------------- drawing
@@ -517,6 +541,10 @@ void ingame_menu_frame() {
 
   if (!settings.enabled) {
     ingame_menu_close();
+
+    if (blocking)
+      update_blocking(read_buttons(now));
+
     return;
   }
 
@@ -546,6 +574,8 @@ void ingame_menu_frame() {
     if (overlay_detail::running_app() <= 0)
       ingame_menu_close();
   }
+
+  update_blocking(buttons);
 
   if (is_open)
     present();
