@@ -283,6 +283,8 @@ const i18n_entry i18n_ru_table[] = {
      "Полное меню"},
     {"Game Overlay",
      "Игровой оверлей"},
+    {"Toggle", "Вкл/Выкл"},
+    {"Close", "Закрыть"},
     {"Download failed", "Ошибка загрузки"},
     {"Preparing the download...", "Подготовка загрузки..."},
     {"%.1f of %.1f MB", "%.1f из %.1f МБ"},
