@@ -31,10 +31,13 @@ along with this program; see the file COPYING. If not, see
 #include "mono_utilities.h"
 
 #include "ingame_menu.h"
+#include "ingame_menu_art.h"
 #include "menu_input.h"
 #include "overlay.h"
 #include "overlay_internal.h"
 
+#include <stdio.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <tinyxml2.h>
 
@@ -314,9 +317,23 @@ void update_blocking(uint32_t buttons) {
 
   request_pad_block(blocking);
 
-  if (is_open && pad_block_failed() && status.empty()) {
-    status = tr("Game input is not blocked");
-    dirty = true;
+  if (!is_open)
+    return;
+
+  // Diagnostic line, kept until blocking is confirmed on the console.
+  const std::string line =
+      "Block: " + (settings.block ? pad_block_reply() : std::string("off"));
+
+  // Only a failure is worth screen space.
+  const bool failed = line.rfind("Block: FAIL", 0) == 0;
+
+  if (status.empty() || status.rfind("Block: ", 0) == 0) {
+    const std::string wanted = failed ? line : std::string();
+
+    if (status != wanted) {
+      status = wanted;
+      dirty = true;
+    }
   }
 #endif
 }
@@ -324,13 +341,15 @@ void update_blocking(uint32_t buttons) {
 // ------------------------------------------------------------------- drawing
 
 constexpr int kRows = 7;
-constexpr float kWidth = 440.0f, kRowHeight = 38.0f, kListTop = 88.0f;
-constexpr float kHeight = kListTop + kRows * kRowHeight + 62.0f;
+constexpr float kWidth = 440.0f, kRowHeight = 40.0f, kListTop = 92.0f;
+constexpr float kHeight = kListTop + kRows * kRowHeight + 66.0f; // = panel art
 constexpr float kMargin = 36.0f; // distance from the top right corner
-constexpr float kOpacity = 1.0f; // background: 0 is invisible, 1 is solid
 
 uint32_t root_handle;
 std::vector<uint32_t> widgets;
+// The first widgets (background, icons) stay on screen between redraws, so
+// their pictures are not loaded again on every button press.
+size_t fixed_widgets;
 
 void clear_widgets(bool attached) {
   for (uint32_t &handle : widgets) {
@@ -389,14 +408,57 @@ std::string shortened(const std::string &value, size_t limit) {
   return at < value.size() ? value.substr(0, at) + "..." : value;
 }
 
-void toggle_switch(MonoObject *root, float x, float y, bool on) {
-  if (on)
-    box(root, x, y, 48.0f, 22.0f, 0.1f, 0.55f, 1.0f, 1.0f);
-  else
-    box(root, x, y, 48.0f, 22.0f, 0.3f, 0.32f, 0.38f, 1.0f);
+// Removes everything drawn after the fixed widgets.
+void clear_rows() {
+  while (widgets.size() > fixed_widgets) {
+    remove_widget(&widgets.back());
+    widgets.pop_back();
+  }
+}
 
-  box(root, on ? x + 29.0f : x + 3.0f, y + 3.0f, 16.0f, 16.0f, 1.0f, 1.0f,
-      1.0f, 1.0f);
+// ShellUI loads pictures from files, so the built-in art is written out once.
+void write_art() {
+  static bool written;
+
+  if (written)
+    return;
+
+  written = true;
+  mkdir(ICONS_DIR, 0777);
+
+  for (const auto &art : menu_art::kArt) {
+    const std::string path = std::string(ICONS_DIR) + art.file;
+    FILE *file = fopen(path.c_str(), "wb");
+
+    if (!file || fwrite(art.data, 1, art.size, file) != art.size)
+      hen_log(ERROR, "[InGameMenu] Cannot write %s", path.c_str());
+
+    if (file)
+      fclose(file);
+  }
+}
+
+// A picture, or a plain rectangle if it cannot be loaded.
+void image(MonoObject *root, float x, float y, float w, float h,
+           menu_art::Id id, float r, float g, float b) {
+  char name[32];
+
+  snprintf(name, sizeof(name), "nx_igm_%u", (unsigned)widgets.size());
+
+  const std::string uri =
+      std::string("file:///user" ICONS_DIR) + menu_art::kArt[id].file;
+  MonoObject *picture = create_image(name, x, y, w, h, uri.c_str());
+
+  if (picture)
+    add(root, picture);
+  else
+    box(root, x, y, w, h, r, g, b, 1.0f);
+}
+
+void hint(MonoObject *root, float x, float y, menu_art::Id id,
+          const char *label) {
+  image(root, x, y, 22.0f, 22.0f, id, 0.2f, 0.22f, 0.28f);
+  text(root, x + 30, y + 1, label, 15, 0.75f, 0.8f, 0.88f);
 }
 
 void draw(MonoObject *root) {
@@ -408,25 +470,37 @@ void draw(MonoObject *root) {
   const float x = screen_w - kWidth - kMargin;
   const float y = kMargin;
 
-  root_handle = keep(root);
+  if (widgets.empty()) {
+    root_handle = keep(root);
+    write_art();
 
-  box(root, x, y, kWidth, kHeight, 0.02f, 0.07f, 0.2f, kOpacity);
-  box(root, x, y, kWidth, 3.0f, 0.1f, 0.55f, 1.0f, 1.0f);
-  text(root, x + 16, y + 10, tr("nexHEN In-Game Menu"), 20, 0.45f, 0.75f,
-       1.0f);
+    image(root, x, y, kWidth, kHeight, menu_art::a_panel, 0.06f, 0.09f, 0.17f);
+    text(root, x + 18, y + 12, tr("nexHEN In-Game Menu"), 20, 0.5f, 0.78f,
+         1.0f);
+    image(root, x + 14, y + 54, 32.0f, 20.0f, menu_art::a_l1, 0.2f, 0.22f, 0.28f);
+    image(root, x + kWidth - 46, y + 54, 32.0f, 20.0f, menu_art::a_r1, 0.2f,
+          0.22f, 0.28f);
+
+    const float footer = y + kHeight - 34;
+
+    hint(root, x + 16, footer, menu_art::a_cross, tr("Toggle"));
+    hint(root, x + 166, footer, menu_art::a_circle, tr("Close"));
+    hint(root, x + 306, footer, menu_art::a_triangle, tr("Refresh"));
+    fixed_widgets = widgets.size();
+  }
 
   const char *names[kTabs] = {tr("Plugins"), tr("Cheats")};
 
   for (int i = 0; i < kTabs; ++i) {
-    const float left = x + 16 + i * (kWidth / 2.0f - 8);
+    const float left = x + 52 + i * 146.0f;
     const bool active = i == tab;
 
     if (active)
-      box(root, left, y + 78, kWidth / 2.0f - 24, 3.0f, 0.1f, 0.55f, 1.0f,
-          1.0f);
+      image(root, left, y + 49, 190.0f, 30.0f, menu_art::a_tab, 0.0f, 0.44f,
+            0.82f);
 
-    text(root, left, y + 48, names[i], 18, active ? 1.0f : 0.5f,
-         active ? 1.0f : 0.6f, active ? 1.0f : 0.75f);
+    text(root, left + 56, y + 53, names[i], 17, active ? 1.0f : 0.6f,
+         active ? 1.0f : 0.66f, active ? 1.0f : 0.76f);
   }
 
   if (selected < scroll)
@@ -440,33 +514,29 @@ void draw(MonoObject *root) {
     const float top = y + kListTop + row * kRowHeight;
 
     if (scroll + row == selected)
-      box(root, x + 8, top, kWidth - 16, kRowHeight - 4, 0.1f, 0.45f, 0.95f,
-          0.45f);
+      image(root, x + 8, top, 424.0f, 36.0f, menu_art::a_row, 0.0f, 0.3f,
+            0.6f);
 
-    text(root, x + 18, top + 6, shortened(entry.name, 32), 17, 1.0f, 1.0f,
+    text(root, x + 20, top + 8, shortened(entry.name, 30), 17, 1.0f, 1.0f,
          1.0f);
-    toggle_switch(root, x + kWidth - 66, top + 6, entry.on);
+    image(root, x + kWidth - 68, top + 5, 48.0f, 26.0f,
+          entry.on ? menu_art::a_on : menu_art::a_off, entry.on ? 0.0f : 0.32f,
+          entry.on ? 0.5f : 0.35f, entry.on ? 0.92f : 0.42f);
   }
 
   if (entries.empty())
-    text(root, x + 18, y + kListTop + 6,
+    text(root, x + 20, y + kListTop + 8,
          tr(tab == kPlugins ? "No plugins found"
                             : "No cheats for this game"),
          17, 0.6f, 0.7f, 0.85f);
 
-  const float bottom = y + kListTop + kRows * kRowHeight;
-
   if ((int)entries.size() > kRows)
-    text(root, x + kWidth - 76, y + 14,
+    text(root, x + kWidth - 76, y + 16,
          trf("%u of %u", (unsigned)(selected + 1), (unsigned)entries.size()),
          14, 0.6f, 0.7f, 0.85f);
 
   if (!status.empty())
-    text(root, x + 16, bottom + 6, status, 14, 1.0f, 0.55f, 0.45f);
-
-  text(root, x + 16, bottom + 32,
-       tr("✕ Toggle   ○ Close   △ Refresh   L1/R1 Tabs"), 14, 0.6f, 0.7f,
-       0.85f);
+    text(root, x + 18, y + kHeight - 66, status, 13, 1.0f, 0.55f, 0.45f);
 }
 
 void present() {
@@ -480,7 +550,11 @@ void present() {
   if (!dirty && same)
     return;
 
-  clear_widgets(same);
+  if (same)
+    clear_rows();
+  else
+    clear_widgets(false);
+
   draw(root.get());
   dirty = false;
 }
