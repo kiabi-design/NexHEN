@@ -22,6 +22,7 @@ along with this program; see the file COPYING. If not, see
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string>
 
 namespace pad_block {
 
@@ -59,3 +60,6 @@ inline constexpr uint8_t kReadStub[] = {
 // Call with true repeatedly (about once a second) while the menu is open: the
 // input is released on its own if the calls stop. PS4 only.
 bool pad_block_set(bool blocked);
+
+// Short text about the last attempt, for the menu.
+std::string pad_block_note();

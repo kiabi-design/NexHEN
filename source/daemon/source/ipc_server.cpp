@@ -622,8 +622,11 @@ Reply action(Request &request) {
     if (!number_arg(request, 1, value))
       return fail("Expected 0 or 1");
 
-    return pad_block_set(value != 0) ? ok()
-                                     : fail("Cannot block the game input");
+  {
+    const bool done = pad_block_set(value != 0);
+
+    return done ? ok(pad_block_note()) : fail(pad_block_note());
+  }
 
   case ACTION_OPEN_INGAME_MENU:
 #ifdef __ORBIS__

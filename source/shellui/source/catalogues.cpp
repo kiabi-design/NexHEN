@@ -433,7 +433,19 @@ static bool update_cheats() {
   return false;
 }
 
-static unsigned pad_frames, pad_failed;
+static unsigned pad_frames, pad_failed, pad_lock;
+static char pad_reply[96];
+
+std::string pad_block_reply() {
+  if (__atomic_exchange_n(&pad_lock, 1, __ATOMIC_ACQUIRE))
+    return {};
+
+  std::string copy(pad_reply);
+
+  __atomic_store_n(&pad_lock, 0, __ATOMIC_RELEASE);
+
+  return copy;
+}
 
 void request_pad_block(bool wanted) {
   if (wanted)
@@ -478,6 +490,12 @@ static void update_pad_block() {
 
   std::string response;
   const bool ok = action_ipc(ACTION_PAD_BLOCK, response, wanted);
+
+  if (wanted && !__atomic_exchange_n(&pad_lock, 1, __ATOMIC_ACQUIRE)) {
+    snprintf(pad_reply, sizeof(pad_reply), "%s%s", ok ? "OK: " : "FAIL: ",
+             response.empty() ? "no reply" : response.c_str());
+    __atomic_store_n(&pad_lock, 0, __ATOMIC_RELEASE);
+  }
 
   if (wanted)
     sent = true; // release even after a failed reply, to be safe

@@ -117,6 +117,7 @@ void store_cheat_progress(const std::string &text); // worker thread
 // to the daemon, so the render thread never waits for it.
 void request_pad_block(bool wanted); // render thread
 bool pad_block_failed();
+std::string pad_block_reply(); // what the daemon last answered
 #endif
 std::string package_catalogue_copy();
 std::string package_queue_copy();
